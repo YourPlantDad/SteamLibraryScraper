@@ -88,7 +88,7 @@ describe('generateNotes', () => {
 
     it('logs the lookup estimate only when something is uncached, and one line per game', async () => {
         await run([game(), game({ name: 'Two', steamAppID: 2 })], fakeStore({ status: 'found', data: STORE_DATA }));
-        assert.match(logs[0]!, /^2 games need a Steam store lookup, which takes about 0 minutes and 3 seconds\./);
+        assert.equal(logs[0], 'Looking up 2 games in the Steam store. This takes about 0 minutes and 3 seconds; you can leave this window open and do something else.');
         assert.equal(logs[1], '[1/2] Portal: created');
         assert.equal(logs[2], '[2/2] Two: created');
 
@@ -96,6 +96,37 @@ describe('generateNotes', () => {
         await run([game()], fakeStore({ status: 'found', data: STORE_DATA }, true));
         assert.equal(logs.length, 1);
         assert.doesNotMatch(logs[0]!, /lookup/);
+    });
+
+    it('with onProgress, reports each game before its lookup and logs nothing per game', async () => {
+        const games = [1, 2, 3, 4].map(id => game({ name: `G${id}`, steamAppID: id }));
+        const calls: number[] = [];
+        // Games 2 and 3 are cached, so lookups are due for 1 and 4 only.
+        const store: StoreClient = {
+            isCached: id => id === 2 || id === 3,
+            lookup: async id => {
+                calls.push(id);
+                return { status: 'missing' };
+            },
+        };
+        const seen: Array<[number, number, string, number, number, number]> = [];
+        const result = await generateNotes({
+            games,
+            templateSource: TEMPLATE,
+            outputDir: path.join(dir, 'notes'),
+            store,
+            log: line => logs.push(line),
+            now: NOW,
+            onProgress: p => seen.push([p.done, p.total, p.name, p.lookupsLeft, p.msLeft, calls.length]),
+        });
+        assert.deepEqual(seen, [
+            [1, 4, 'G1', 2, 3000, 0],
+            [2, 4, 'G2', 1, 1500, 1],
+            [3, 4, 'G3', 1, 1500, 2],
+            [4, 4, 'G4', 1, 1500, 3],
+        ]);
+        assert.equal(result.created, 4);
+        assert.deepEqual(logs, []);
     });
 
     it('reports unchanged on a second run with the same input', async () => {

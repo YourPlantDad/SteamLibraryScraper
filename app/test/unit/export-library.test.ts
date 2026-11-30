@@ -90,7 +90,7 @@ describe('exportLibrary', () => {
         const content = fs.readFileSync(result.file, 'utf8');
         assert.ok(content.includes('Release date,Developers,Publishers,Genres,Metacritic'));
         assert.ok(content.includes(',Valve,,Action,'));
-        assert.ok(logs[0]?.includes('3 games need a Steam store lookup'));
+        assert.ok(logs[0]?.startsWith('Looking up 3 games in the Steam store. This takes about 0 minutes and 5 seconds;'));
     });
 
     it('overwrites the file on a second export', async () => {
@@ -105,13 +105,61 @@ describe('exportLibrary', () => {
         const games = Array.from({ length: 60 }, (_, i) => game({ name: `G${i + 1}`, steamAppID: i + 1 }));
         await run(games, { store: fakeStore(() => ({ status: 'missing' })) });
         const progress = logs.filter(line => line.startsWith('['));
-        assert.deepEqual(progress, ['[25/60] G25', '[50/60] G50', '[60/60] G60']);
+        assert.deepEqual(progress, ['[25/60] G25 (less than a minute left)', '[50/60] G50 (less than a minute left)', '[60/60] G60']);
     });
 
     it('says nothing about lookups when everything is cached', async () => {
         const store = { ...fakeStore(() => ({ status: 'missing' })), isCached: () => true };
         await run([game()], { store });
-        assert.ok(!logs.some(line => line.includes('store lookup')));
+        assert.deepEqual(logs, ['[1/1] Portal']);
+    });
+
+    it('bases the time left on the games that were uncached at the start', async () => {
+        const games = Array.from({ length: 100 }, (_, i) => game({ name: `G${i + 1}`, steamAppID: i + 1 }));
+        // Games 1-50 are cached, so only 50 lookups are due; after game 75, 25 remain.
+        const store = { ...fakeStore(() => ({ status: 'missing' })), isCached: (id: number) => id <= 50 };
+        await run(games, { store });
+        assert.ok(logs[0]?.startsWith('Looking up 50 games in the Steam store.'));
+        const progress = logs.filter(line => line.startsWith('['));
+        assert.deepEqual(progress, [
+            '[25/100] G25 (about 1 minute left)',
+            '[50/100] G50 (about 1 minute left)',
+            '[75/100] G75 (less than a minute left)',
+            '[100/100] G100',
+        ]);
+    });
+
+    it('with onProgress, reports each game before its lookup and logs no start or progress lines', async () => {
+        const games = Array.from({ length: 30 }, (_, i) => game({ name: `G${i + 1}`, steamAppID: i + 1 }));
+        // Games 1-10 are cached, so 20 lookups are due; the count falls only at games that need one.
+        const calls: number[] = [];
+        const store = {
+            isCached: (id: number) => id <= 10,
+            lookup: async (id: number): Promise<StoreLookup> => {
+                calls.push(id);
+                return { status: 'missing' };
+            },
+        };
+        const seen: Array<[number, number, string, number, number, number]> = [];
+        await run(games, {
+            store,
+            onProgress: p => seen.push([p.done, p.total, p.name, p.lookupsLeft, p.msLeft, calls.length]),
+        });
+        assert.equal(seen.length, 30);
+        assert.deepEqual(seen[0], [1, 30, 'G1', 20, 30000, 0]);
+        assert.deepEqual(seen[9], [10, 30, 'G10', 20, 30000, 9]);
+        assert.deepEqual(seen[10], [11, 30, 'G11', 20, 30000, 10]);
+        assert.deepEqual(seen[29], [30, 30, 'G30', 1, 1500, 29]);
+        assert.deepEqual(seen.map(s => s[0]), games.map((_, i) => i + 1));
+        assert.deepEqual(logs, []);
+    });
+
+    it('with onProgress and everything cached, reports no lookups left', async () => {
+        const store = { ...fakeStore(() => ({ status: 'missing' })), isCached: () => true };
+        const left: number[] = [];
+        await run([game(), game({ name: 'B', steamAppID: 2 })], { store, onProgress: p => left.push(p.lookupsLeft) });
+        assert.deepEqual(left, [0, 0]);
+        assert.deepEqual(logs, []);
     });
 
     it('turns a locked file into a user-facing error', async () => {

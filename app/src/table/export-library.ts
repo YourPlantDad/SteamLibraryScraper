@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { UserFacingError } from '../types.ts';
 import type { GameData, SteamStoreData } from '../types.ts';
-import { describeLookupCost } from '../store-api.ts';
-import type { StoreClient } from '../store-api.ts';
+import { lookupCost, lookupStartMessage, STORE_INTERVAL_MS } from '../store-api.ts';
+import { formatTimeLeft } from '../text.ts';
+import type { LookupProgress, StoreClient } from '../store-api.ts';
 import { buildLibraryRows } from './library-rows.ts';
 import { toCsv } from './csv.ts';
 import { toMarkdownTable } from './markdown-table.ts';
@@ -25,6 +26,8 @@ export interface ExportLibraryOptions {
     /** Give a store client to include store details; omit for the basic export. */
     store?: StoreClient;
     log: (line: string) => void;
+    /** Called before each game's lookup. When given, the start and progress lines are not logged. */
+    onProgress?: (progress: LookupProgress) => void;
     now?: Date;
 }
 
@@ -38,19 +41,32 @@ export interface ExportLibraryResult {
 const PROGRESS_EVERY = 25;
 
 export async function exportLibrary(options: ExportLibraryOptions): Promise<ExportLibraryResult> {
-    const { games, store, log } = options;
+    const { games, store, log, onProgress } = options;
     const now = options.now ?? new Date();
 
     let storeData: Map<GameData, SteamStoreData | null> | null = null;
     let withoutStoreData = 0;
     if (store) {
         storeData = new Map();
-        const cost = describeLookupCost(games, store);
-        if (cost !== null) log(cost);
+        // Decided once, up front: lookups themselves fill the cache, which would skew a later check.
+        const needsLookup = games.map(game => !store.isCached(game.steamAppID));
+        const cost = lookupCost(games, store);
+        // A caller that passes onProgress shows its own status, and log lines would break it.
+        if (cost !== null && !onProgress) log(lookupStartMessage(cost));
+        let remaining = needsLookup.filter(Boolean).length;
         for (const [index, game] of games.entries()) {
+            onProgress?.({
+                done: index + 1,
+                total: games.length,
+                name: game.name,
+                lookupsLeft: remaining,
+                msLeft: remaining * STORE_INTERVAL_MS,
+            });
+            if (needsLookup[index]) remaining -= 1;
             // A line per game would bury the few lines that matter in a library of hundreds.
-            if ((index + 1) % PROGRESS_EVERY === 0 || index + 1 === games.length) {
-                log(`[${index + 1}/${games.length}] ${game.name}`);
+            if (!onProgress && ((index + 1) % PROGRESS_EVERY === 0 || index + 1 === games.length)) {
+                const left = remaining > 0 ? ` (${formatTimeLeft(remaining * STORE_INTERVAL_MS)})` : '';
+                log(`[${index + 1}/${games.length}] ${game.name}${left}`);
             }
             const lookup = await store.lookup(game.steamAppID);
             if (lookup.status === 'found') {

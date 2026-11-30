@@ -5,7 +5,6 @@
 */
 
 import fs from 'node:fs';
-import readline from 'node:readline/promises';
 import type { SteamId } from './types.ts';
 import { UserFacingError } from './types.ts';
 import { paths } from './paths.ts';
@@ -18,32 +17,26 @@ import {
     writeRawScrape,
     writeScrape,
 } from './scrape/scrape-files.ts';
-import { createStoreClient, describeLookupCost } from './store-api.ts';
+import { createStoreClient, lookupCost } from './store-api.ts';
+import type { LookupProgress } from './store-api.ts';
+import {
+    clearScreen,
+    createLookupProgress,
+    createProgressDisplay,
+    detailsOfferLines,
+    isInteractive,
+    lookupIntroLine,
+} from './screen.ts';
+import type { LookupProgressHandlers } from './screen.ts';
 import { generateNotes } from './notes/generate-notes.ts';
 import { exportLibrary } from './table/export-library.ts';
 import type { LibraryFormat } from './table/export-library.ts';
+import { ask, closePrompt } from './prompt.ts';
 import { parseArgs, USAGE } from './cli-args.ts';
 import type { Action } from './cli-args.ts';
 
-let rl: readline.Interface | undefined;
-let lines: AsyncIterator<string> | undefined;
-
-/**
- * Answers are read through the line iterator, not `question()`: the iterator queues lines that
- * arrive before they are asked for, so piped input works. When stdin ends (Ctrl+Z, closed pipe)
- * nobody is there to answer, so leave quietly.
- */
-async function ask(prompt: string): Promise<string> {
-    if (!rl || !lines) {
-        rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        lines = rl[Symbol.asyncIterator]();
-    }
-    rl.setPrompt(prompt);
-    rl.prompt();
-    const next = await lines.next();
-    if (next.done) process.exit(0);
-    return next.value;
-}
+/** True while the interactive menu runs; command-line actions stay quiet and never clear or pause. */
+let menuMode = false;
 
 function report(error: unknown): void {
     if (error instanceof UserFacingError) {
@@ -85,12 +78,50 @@ function newestScrape(id: SteamId): string {
     return scrapeFile;
 }
 
+/** Set while the live status block is on screen, so a store wait updates it instead of printing a line. */
+let activeProgress: LookupProgressHandlers | undefined;
+
 function newStoreClient() {
     return createStoreClient({
         cacheDir: paths.storeCache,
-        onWait: (seconds, reason) =>
-            console.log(`The Steam store is not answering (${reason}). Waiting ${seconds} seconds before trying again...`),
+        onWait: (seconds, reason) => {
+            if (activeProgress) activeProgress.onWait(seconds, reason);
+            else console.log(`The Steam store is not answering (${reason}). Waiting ${seconds} seconds before trying again...`);
+        },
     });
+}
+
+/**
+ * Runs an export that looks games up in the store. In the menu on a real terminal it shows a live
+ * status block; everywhere else `run` gets no callback and the export logs as it always did.
+ */
+async function withLookupDisplay<T>(
+    intro: string,
+    lookupsNeeded: boolean,
+    run: (onProgress?: (progress: LookupProgress) => void) => Promise<T>,
+): Promise<T> {
+    if (!menuMode || !isInteractive()) return run();
+    // A fresh screen, so the question and answer above do not sit between the header and the status.
+    clearScreen();
+    console.log(SHORT_HEADER.join('\n'));
+    console.log('');
+    console.log(intro);
+    console.log('');
+    // Without lookups the export is over in a moment and there is nothing to wait for.
+    if (lookupsNeeded) {
+        console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far is kept.');
+        console.log('');
+    }
+    const display = createProgressDisplay();
+    const handlers = createLookupProgress(display);
+    activeProgress = handlers;
+    try {
+        return await run(handlers.onProgress);
+    } finally {
+        activeProgress = undefined;
+        // Before the caller prints a result or an error, so those take the block's place.
+        display.done();
+    }
 }
 
 /** "YYYY-MM-DD HH:MM" in local time. */
@@ -113,26 +144,34 @@ async function askYesNo(prompt: string): Promise<boolean> {
 /** `details` null means ask the user (menu); a boolean comes from the command line. */
 async function exportAction(id: SteamId, format: LibraryFormat, details: boolean | null): Promise<void> {
     const scrapeFile = newestScrape(id);
-    console.log(`\nUsing scrape: ${scrapeFile}`);
+    // The submenu header already names the scrape.
+    if (!menuMode) console.log(`\nUsing scrape: ${scrapeFile}`);
     const games = readScrape(scrapeFile);
 
     const store = newStoreClient();
     let withDetails = details;
     if (withDetails === null) {
-        const cost = describeLookupCost(games, store);
-        if (cost !== null) console.log(`\n${cost}`);
-        withDetails = await askYesNo('Add details from the Steam store (release date, genres, developers)? (y/n): ');
+        console.log('');
+        for (const line of detailsOfferLines(games.length, lookupCost(games, store))) console.log(line);
+        console.log('');
+        withDetails = await askYesNo('Add these details? (y/n): ');
     }
 
-    const result = await exportLibrary({
-        games,
-        format,
-        steamId: id.value,
-        scrapedAt: scrapeTimestamp(scrapeFile) ?? fs.statSync(scrapeFile).mtime,
-        outputDir: paths.library,
-        ...(withDetails ? { store } : {}),
-        log: console.log,
-    });
+    const scrapedAt = scrapeTimestamp(scrapeFile) ?? fs.statSync(scrapeFile).mtime;
+    const exportWith = (onProgress?: (progress: LookupProgress) => void) =>
+        exportLibrary({
+            games,
+            format,
+            steamId: id.value,
+            scrapedAt,
+            outputDir: paths.library,
+            ...(withDetails ? { store } : {}),
+            ...(onProgress ? { onProgress } : {}),
+            log: console.log,
+        });
+    const result = await (withDetails
+        ? withLookupDisplay(lookupIntroLine(format, games.length), lookupCost(games, store) !== null, exportWith)
+        : exportWith());
 
     console.log(`\nDone! Exported ${result.games} games to: ${result.file}`);
     if (withDetails) console.log(`${result.withoutStoreData} of them have no store data.`);
@@ -140,20 +179,25 @@ async function exportAction(id: SteamId, format: LibraryFormat, details: boolean
 
 async function notesAction(id: SteamId): Promise<void> {
     const scrapeFile = newestScrape(id);
-    console.log(`\nUsing scrape: ${scrapeFile}`);
+    if (!menuMode) console.log(`\nUsing scrape: ${scrapeFile}`);
     const games = readScrape(scrapeFile);
 
     const useUserTemplate = fs.existsSync(paths.userTemplate);
     const templateFile = useUserTemplate ? paths.userTemplate : paths.defaultTemplate;
     console.log(`Using ${useUserTemplate ? 'your own' : 'the default'} note template: ${templateFile}`);
 
-    const result = await generateNotes({
-        games,
-        templateSource: fs.readFileSync(templateFile, 'utf-8'),
-        outputDir: paths.notes,
-        store: newStoreClient(),
-        log: console.log,
-    });
+    const templateSource = fs.readFileSync(templateFile, 'utf-8');
+    const store = newStoreClient();
+    const result = await withLookupDisplay(lookupIntroLine('notes', games.length), lookupCost(games, store) !== null, onProgress =>
+        generateNotes({
+            games,
+            templateSource,
+            outputDir: paths.notes,
+            store,
+            ...(onProgress ? { onProgress } : {}),
+            log: console.log,
+        }),
+    );
 
     console.log(
         `\nDone! ${result.created} created, ${result.updated} updated, ${result.unchanged} unchanged, ` +
@@ -170,24 +214,45 @@ async function runAction(action: Action, id: SteamId, details: boolean): Promise
     else await notesAction(id);
 }
 
-/** Returns after one export (or Back), so the caller goes back to the main menu either way. */
-async function exportMenu(id: SteamId): Promise<void> {
-    const scrapeFile = newestScrape(id);
-    const count = readScrape(scrapeFile).length;
+const SHORT_HEADER = [
+    '========================================',
+    '     STEAM LIBRARY SCRAPER & EXPORT     ',
+    '========================================',
+];
+
+/** A menu choice, asked again until it is one of `valid`. Never clears the screen. */
+async function askChoice(prompt: string, valid: string[]): Promise<string> {
     for (;;) {
-        console.log(`\nExporting the scrape of ${describeScrapeTime(scrapeFile)} (${count} games) as:`);
-        console.log('1. One CSV file (opens in a spreadsheet)');
-        console.log('2. One Markdown file (a table of all games)');
-        console.log('3. One Markdown note per game (for Obsidian)');
-        console.log('4. Back');
-        console.log('');
-        const choice = (await ask('Enter choice (1-4): ')).trim();
-        if (choice === '1') return exportAction(id, 'csv', null);
-        if (choice === '2') return exportAction(id, 'markdown', null);
-        if (choice === '3') return notesAction(id);
-        if (choice === '4') return;
+        const choice = (await ask(prompt)).trim();
+        if (valid.includes(choice)) return choice;
         console.log('Invalid choice.');
     }
+}
+
+/** Leaves the output of an action readable: the next menu clears the screen. */
+async function pause(next = 'go back to the menu'): Promise<void> {
+    if (!isInteractive()) return;
+    console.log('');
+    await ask(`Press Enter to ${next}...`);
+}
+
+/** Resolves true when an export ran, false for Back. Throws when there is no scrape to export. */
+async function exportMenu(id: SteamId): Promise<boolean> {
+    const scrapeFile = newestScrape(id);
+    const count = readScrape(scrapeFile).length;
+    clearScreen();
+    console.log(SHORT_HEADER.join('\n'));
+    console.log(`\nExporting the scrape of ${describeScrapeTime(scrapeFile)} (${count} games) as:`);
+    console.log('1. One CSV file (opens in a spreadsheet)');
+    console.log('2. One Markdown file (a table of all games)');
+    console.log('3. One Markdown note per game (for Obsidian)');
+    console.log('4. Back');
+    console.log('');
+    const choice = await askChoice('Enter choice (1-4): ', ['1', '2', '3', '4']);
+    if (choice === '4') return false;
+    if (choice === '3') await notesAction(id);
+    else await exportAction(id, choice === '1' ? 'csv' : 'markdown', null);
+    return true;
 }
 
 function explainSteamId(): void {
@@ -211,33 +276,45 @@ async function askSteamId(optional = false): Promise<SteamId | null> {
 }
 
 async function runMenu(initial: SteamId | null): Promise<void> {
+    menuMode = true;
     let id = initial;
     if (!id) {
         id = await askSteamId();
         saveSettings(paths.settings, { steamAccountID: id.value });
     }
-    console.log(`\nSteam ID: ${id.value}`);
 
+    // The first menu sits under the banner with the licence notice; later ones start a fresh screen.
+    let firstMenu = true;
     for (;;) {
+        if (!firstMenu) {
+            clearScreen();
+            console.log(SHORT_HEADER.join('\n'));
+        }
+        firstMenu = false;
+        console.log(`\nSteam ID: ${id.value}`);
         console.log('\nWhat would you like to do?');
         console.log('1. Scrape my Steam library');
         console.log('2. Export my library (CSV, Markdown or notes)');
         console.log('3. Scrape, then export');
         console.log('4. Change Steam ID');
         console.log('5. Exit');
-
         console.log('');
-        const choice = (await ask('Enter choice (1-5): ')).trim();
+        const choice = await askChoice('Enter choice (1-5): ', ['1', '2', '3', '4', '5']);
+        if (choice === '5') {
+            console.log('Bye!');
+            return;
+        }
         try {
             if (choice === '1') {
                 await scrapeAction(id);
             } else if (choice === '2') {
-                await exportMenu(id);
+                if (!(await exportMenu(id))) continue;
             } else if (choice === '3') {
                 // A failed scrape throws, so nothing is exported from an older file by mistake.
                 await scrapeAction(id);
-                await exportMenu(id);
-            } else if (choice === '4') {
+                await pause('choose an export format');
+                if (!(await exportMenu(id))) continue;
+            } else {
                 const changed = await askSteamId(true);
                 if (changed) {
                     id = changed;
@@ -246,15 +323,11 @@ async function runMenu(initial: SteamId | null): Promise<void> {
                 } else {
                     console.log('Steam ID not changed.');
                 }
-            } else if (choice === '5') {
-                console.log('Bye!');
-                return;
-            } else {
-                console.log('Invalid choice.');
             }
         } catch (error) {
             report(error);
         }
+        await pause();
     }
 }
 
@@ -266,9 +339,8 @@ async function main(argv: string[]): Promise<number> {
         return 1;
     }
 
-    console.log('========================================');
-    console.log('     STEAM LIBRARY SCRAPER & EXPORT     ');
-    console.log('========================================');
+    if (args.kind === 'menu') clearScreen();
+    console.log(SHORT_HEADER.join('\n'));
     console.log('Steam Library Scraper (GPLv3) - Copyright (C) 2025-2026 Allard van der Willik');
     console.log('This program comes with ABSOLUTELY NO WARRANTY.');
 
@@ -276,6 +348,7 @@ async function main(argv: string[]): Promise<number> {
         const settings = loadSettings(paths.settings);
         if (migrateLegacyTemplate(paths.settings, paths.userTemplate)) {
             console.log(`\nYour note template now lives in its own file: ${paths.userTemplate}`);
+            if (args.kind === 'menu') await pause();
         }
         const saved = typeof settings.steamAccountID === 'string' ? parseSteamId(settings.steamAccountID) : null;
 
@@ -293,7 +366,7 @@ async function main(argv: string[]): Promise<number> {
         report(error);
         return 1;
     } finally {
-        rl?.close();
+        closePrompt();
     }
 }
 

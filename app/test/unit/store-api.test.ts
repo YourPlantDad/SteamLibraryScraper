@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createStoreClient, describeLookupCost } from '../../src/store-api.ts';
+import { createStoreClient, lookupCost, lookupStartMessage } from '../../src/store-api.ts';
 import type { StoreClientOptions } from '../../src/store-api.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -259,17 +259,26 @@ describe('createStoreClient', () => {
     });
 });
 
-describe('describeLookupCost', () => {
+describe('lookupCost', () => {
     const games = [1, 2, 3].map(id => ({ name: `g${id}`, steamAppID: id, playtime: false as const, lastPlayed: false as const, myAchievements: 0, totalAchievements: 0 }));
     const store = (cached: number[]) => ({ isCached: (id: number) => cached.includes(id), lookup: async () => ({ status: 'missing' as const }) });
 
     it('counts only uncached games and estimates 1.5 seconds each', () => {
-        assert.equal(describeLookupCost(games, store([1])), '2 games need a Steam store lookup, which takes about 0 minutes and 3 seconds.');
-        assert.equal(describeLookupCost(games, store([1, 2])), '1 game needs a Steam store lookup, which takes about 0 minutes and 2 seconds.');
+        assert.deepEqual(lookupCost(games, store([1])), { uncached: 2, duration: '0 minutes and 3 seconds' });
+        assert.deepEqual(lookupCost(games, store([1, 2])), { uncached: 1, duration: '0 minutes and 2 seconds' });
     });
 
     it('returns null when everything is cached', () => {
-        assert.equal(describeLookupCost(games, store([1, 2, 3])), null);
+        assert.equal(lookupCost(games, store([1, 2, 3])), null);
     });
 });
 
+describe('lookupStartMessage', () => {
+    it('words the start of the lookups, with a singular form', () => {
+        assert.equal(
+            lookupStartMessage({ uncached: 667, duration: '16 minutes and 41 seconds' }),
+            'Looking up 667 games in the Steam store. This takes about 16 minutes and 41 seconds; you can leave this window open and do something else.',
+        );
+        assert.ok(lookupStartMessage({ uncached: 1, duration: 'x' }).startsWith('Looking up 1 game in the Steam store.'));
+    });
+});

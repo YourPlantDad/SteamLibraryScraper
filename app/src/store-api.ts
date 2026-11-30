@@ -62,12 +62,38 @@ function errorMessage(error: unknown): string {
 /** Spacing between live requests; also what the time estimate is based on. */
 export const STORE_INTERVAL_MS = 1500;
 
-/** The sentence that tells the user what store lookups will cost, or null when everything is cached. */
-export function describeLookupCost(games: GameData[], store: StoreClient): string | null {
+/** What an export reports before it looks up each game, for a caller that shows progress itself. */
+export interface LookupProgress {
+    /** 1-based index of the game being handled. */
+    done: number;
+    total: number;
+    name: string;
+    /** This game and the later ones that needed a live request when the export started. */
+    lookupsLeft: number;
+    msLeft: number;
+}
+
+export interface LookupCost {
+    /** Games that would need a live request. */
+    uncached: number;
+    /** The estimate for all of them, in words. */
+    duration: string;
+}
+
+/** What the lookups for these games will cost, or null when everything is already cached. */
+export function lookupCost(games: GameData[], store: StoreClient): LookupCost | null {
     const uncached = games.filter(game => !store.isCached(game.steamAppID)).length;
     if (uncached === 0) return null;
-    const noun = uncached === 1 ? 'game needs' : 'games need';
-    return `${uncached} ${noun} a Steam store lookup, which takes about ${formatDuration(uncached * STORE_INTERVAL_MS)}.`;
+    return { uncached, duration: formatDuration(uncached * STORE_INTERVAL_MS) };
+}
+
+/** The line shown when lookups start, shared by every export that reaches the store without a prior question. */
+export function lookupStartMessage(cost: LookupCost): string {
+    const noun = cost.uncached === 1 ? 'game' : 'games';
+    return (
+        `Looking up ${cost.uncached} ${noun} in the Steam store. This takes about ${cost.duration}; ` +
+        'you can leave this window open and do something else.'
+    );
 }
 
 export function createStoreClient(options: StoreClientOptions): StoreClient {

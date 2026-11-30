@@ -23,6 +23,8 @@ All npm commands run from `app/`, not the repo root.
 | `node --test test/unit/<name>.test.ts` | One test file |
 | `node --test --test-name-pattern="<text>" test/unit/<name>.test.ts` | One test |
 | `npm run test:browser` | Page extraction against `test/browser/fixtures/` in headless Chromium. Needs `npx playwright install chromium` once |
+| `node test/manual/tty-session.mjs` | Plays a keyboard session against the menu through a fake terminal and prints each screen |
+| `node test/manual/progress-demo.ts` | Shows the live lookup status with a fake store, in about 7 seconds |
 | `npm start` | The interactive menu |
 | `npm run scrape`, `npm run export:csv`, `export:markdown`, `export:notes` | One action without the menu |
 | `node src/main.ts scrape csv --details` | Several actions in order; `--details` adds store data to `csv` and `markdown` |
@@ -108,6 +110,16 @@ Things that span files:
 - **Store lookups are throttled and cached.** Steam allows about 200 store requests per 5 minutes.
   `src/store-api.ts` spaces requests 1.5 s apart, backs off on HTTP 429, and caches answers under
   `app/.cache/steam-store/`. An existing note is never rewritten from a failed lookup.
+- **The menu behaves differently at a keyboard and in a pipe**, decided by `isInteractive()` in
+  `src/screen.ts`. At a keyboard it clears the screen before each menu, waits for Enter after each
+  action so the result can be read, and shows store lookups as two lines that update in place.
+  With piped input or output none of that happens and progress is plain lines. Command-line
+  actions never clear or pause either. Check a change to this flow with the two scripts in
+  `test/manual/`; the unit tests cannot see a terminal.
+- **`src/prompt.ts` owns the keyboard.** readline keeps reading while an action runs, so its echo is
+  muted unless a question is pending, and lines typed in the meantime are dropped instead of
+  answering the next question. Ctrl+C is handled there too, because readline holds the terminal in
+  raw mode and the signal never reaches the process.
 - **Errors meant for the user are `UserFacingError`** (`src/types.ts`). `main.ts` prints their
   message alone and prints a stack trace for anything else.
 
