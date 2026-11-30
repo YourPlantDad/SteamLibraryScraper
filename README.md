@@ -1,16 +1,16 @@
 # Steam Library Scraper
-A fast tool to scrape your Steam game library stats into a generic JSON format using [Playwright](https://playwright.dev/). It can also turn that JSON into one Markdown note per game, ready for an [Obsidian](https://obsidian.md/) vault.
+A fast tool to scrape your Steam game library stats into a generic JSON format using [Playwright](https://playwright.dev/). It can also export the library as a single CSV or Markdown file, or as one Markdown note per game for an [Obsidian](https://obsidian.md/) vault.
 
 ## Security & Privacy
 **Is this safe? Yes.** _But that's exactly what any malicious actor would say..._ This script runs entirely on your local machine. I (the creator) have zero access to your account. I cannot see your password, your QR code, or your library data. You are logging into Steam directly. Playwright simply opens a standard Chromium browser instance on your computer. When you scan the QR code, you are authenticating directly with Valve's servers, exactly the same as if you opened Chrome or Firefox yourself. The login is not saved: the browser starts empty every time and is closed when the scrape is done.
 
 The only servers this tool talks to are Valve's:
 - **steamcommunity.com**, to read your games list in the browser window.
-- **store.steampowered.com**, only when you generate Markdown notes. It asks the public store API for each game's description, developers, genres and cover image. Only the game's app ID is sent.
+- **store.steampowered.com**, only when you export with store details or generate notes. It asks the public store API for each game's description, developers, genres and cover image. Only the game's app ID is sent.
 
 ### Common Sense Disclaimer
 While this script is safe, you should always use common sense when running code from the internet:
-- **Read the code.** Everything that touches Steam is in two files: `app/src/scrape/scrape-library.ts` drives the browser and `app/src/notes/store-api.ts` calls the store API. It is open-source specifically so you can verify that it only scrapes text and does not steal data.
+- **Read the code.** Everything that touches Steam is in two files: `app/src/scrape/scrape-library.ts` drives the browser and `app/src/store-api.ts` calls the store API. It is open-source specifically so you can verify that it only scrapes text and does not steal data.
 - **Verify the URL.** When the browser opens, check the address bar to ensure you are truly on steamcommunity.com before scanning your QR code.
 
 **If you have doubts, don't run it. Security is your responsibility.**
@@ -39,10 +39,18 @@ Then pick an option by typing its number:
 | Option | What it does |
 | --- | --- |
 | 1. Scrape my Steam library | Opens a browser, reads your games list, saves a JSON file |
-| 2. Generate Markdown files from previous scrape | Turns your most recent JSON file into Markdown notes |
-| 3. Scrape and create Markdown files | Does 1 and then 2 |
+| 2. Export my library (CSV, Markdown or notes) | Turns your most recent JSON file into the format you pick |
+| 3. Scrape, then export | Does 1 and then 2 |
 | 4. Change Steam ID | Saves a different Steam ID |
 | 5. Exit | Closes the tool |
+
+Exporting asks which format you want:
+
+| Format | What you get |
+| --- | --- |
+| 1. One CSV file | `output/SteamLibrary_[YourID].csv`, one row per game, for a spreadsheet |
+| 2. One Markdown file | `output/SteamLibrary_[YourID].md`, a table of all games |
+| 3. One Markdown note per game | A folder of notes for Obsidian, see [below](#one-note-per-game-obsidian) |
 
 ### Step 3: Log in & Wait
 When you scrape:
@@ -60,7 +68,7 @@ npm ci --omit=dev
 npx playwright install chromium
 npm start
 ```
-To skip the menu, run `npm run scrape` or `npm run convert` instead of `npm start`.
+To skip the menu, name what you want instead: `npm run scrape`, `npm run export:csv`, `npm run export:markdown` or `npm run export:notes`. Several steps in one go, with store details: `node src/main.ts scrape csv --details`.
 
 ## Output
 ### JSON
@@ -90,12 +98,30 @@ _(The comments are only here to explain the fields. The real file has none.)_
 ### If a number looks wrong
 Every scrape also saves the exact text it read from the page, before any interpretation, to `output/debug/last-scrape-raw.json`. If a playtime, date or achievement count is off, that file shows what Steam displayed. Please include it when you report a problem. It holds the same information as the scrape itself, nothing more.
 
-### Markdown
-One note per game in `output/obsidian_library`, with YAML properties (playtime, achievements, genres, developers, release date, tags) and a short description, cover image and links. Copy the folder into your Obsidian vault.
+### One file: CSV or Markdown
+Both hold the same columns, sorted by playtime, and are overwritten every time you export, so they always show your latest scrape:
 
-The first run looks up every game in the Steam store, at one game per 1.5 seconds to stay within Steam's rate limits. A library of 500 games takes about 13 minutes. The answers are remembered for 30 days, so later runs take seconds.
+| Column | Example |
+| --- | --- |
+| Name | The Binding of Isaac: Rebirth |
+| App ID | 250900 |
+| Playtime (hours) | 1003.9 |
+| Last played | 2023-07-17 |
+| Achievements unlocked / total | 637 / 641 |
+| Completion (%) | 99 |
+| Store page | https://store.steampowered.com/app/250900 |
 
-### Your edits are kept
+The export asks whether to **add details from the Steam store**. Say yes to also get the release date, developers, publishers, genres and Metacritic score. That needs a lookup per game, see [Store details take time](#store-details-take-time).
+
+The CSV uses commas between fields and a point in decimals (`1003.9`), which is what most programs expect. A spreadsheet program set to a region that writes decimals with a comma may misread the numbers when you just double-click the file; use its import dialog and tell it the file uses English number formatting.
+
+### One note per game (Obsidian)
+One note per game in `output/obsidian_library`, with YAML properties (playtime, achievements, genres, developers, release date, tags) and a short description, cover image and links. Copy the folder into your Obsidian vault. Notes always include store details.
+
+### Store details take time
+The first export with store details looks up every game in the Steam store, at one game per 1.5 seconds to stay within Steam's rate limits. A library of 500 games takes about 13 minutes. The answers are remembered for 30 days, so later exports take seconds.
+
+### Your edits to notes are kept
 You can generate the notes again after every scrape. The stats are refreshed and your own additions survive:
 - **Properties the template does not calculate** keep the value you gave them. In the default layout that is `personalRating`, `type` and `platform`.
 - **Properties you added yourself** are kept.
@@ -103,7 +129,7 @@ You can generate the notes again after every scrape. The stats are refreshed and
 
 Everything else in a note is rewritten on every run.
 
-### Changing the Markdown layout
+### Changing the layout of the notes
 1. Copy `app/templates/default-note.md` to the folder that holds `setup.bat` and name the copy **`note-template.md`**.
 2. Edit the copy. The tool uses it from then on; delete it to go back to the default.
 

@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 A local tool that scrapes a Steam profile's game list with Playwright into JSON, then optionally
-turns that JSON into one Obsidian-flavoured Markdown note per game. It targets non-technical
+exports that JSON as one CSV file, one Markdown table, or one Obsidian-flavoured Markdown note per
+game. It targets non-technical
 Windows users: `setup.bat` installs everything and creates `run_scraper.bat`, which opens the
 interactive menu in `app/src/main.ts`. `README.md` is the user manual; keep it true when behaviour
 changes.
@@ -23,7 +24,8 @@ All npm commands run from `app/`, not the repo root.
 | `node --test --test-name-pattern="<text>" test/unit/<name>.test.ts` | One test |
 | `npm run test:browser` | Page extraction against `test/browser/fixtures/` in headless Chromium. Needs `npx playwright install chromium` once |
 | `npm start` | The interactive menu |
-| `npm run scrape` / `npm run convert` | One action without the menu |
+| `npm run scrape`, `npm run export:csv`, `export:markdown`, `export:notes` | One action without the menu |
+| `node src/main.ts scrape csv --details` | Several actions in order; `--details` adds store data to `csv` and `markdown` |
 
 CI (`.github/workflows/ci.yml`) runs typecheck and unit tests on Linux and Windows, and the browser
 test on Linux.
@@ -73,12 +75,19 @@ Assumptions about Steam's page, all in `scrape-library.ts`:
 
 ## Architecture
 
-Two stages joined by files on disk, both started from `main.ts`:
+A scrape and three exports, joined by files on disk and all started from `main.ts`:
 
 1. **Scrape** (`src/scrape/`): `scrapeLibrary` returns `GameData[]`, `scrape-files.ts` writes it to
    `output/raw_data/SteamScrape_<id>_<timestamp>.json` and finds the newest file for an ID.
-2. **Notes** (`src/notes/`): `generateNotes` reads that array, looks each game up through
-   `store-api.ts`, renders the template and writes `output/obsidian_library/<name>.md`.
+2. **Single-file export** (`src/table/`): `exportLibrary` turns that array into
+   `output/SteamLibrary_<id>.csv` or `.md`. `library-rows.ts` decides what a row holds; `csv.ts`
+   and `markdown-table.ts` only serialise rows, so a new column is added in one place and a new
+   format is one more serialiser.
+3. **Notes** (`src/notes/`): `generateNotes` reads the same array, renders the template per game
+   and writes `output/obsidian_library/<name>.md`.
+
+Store data is optional for the single-file export and always used for notes. Both get it from
+`src/store-api.ts`.
 
 Things that span files:
 
@@ -97,7 +106,7 @@ Things that span files:
   containing `KEEP_MARKER`. A change to how notes are written has to keep `mergeNote` idempotent,
   or every run rewrites every note.
 - **Store lookups are throttled and cached.** Steam allows about 200 store requests per 5 minutes.
-  `store-api.ts` spaces requests 1.5 s apart, backs off on HTTP 429, and caches answers under
+  `src/store-api.ts` spaces requests 1.5 s apart, backs off on HTTP 429, and caches answers under
   `app/.cache/steam-store/`. An existing note is never rewritten from a failed lookup.
 - **Errors meant for the user are `UserFacingError`** (`src/types.ts`). `main.ts` prints their
   message alone and prints a stack trace for anything else.
