@@ -1,102 +1,104 @@
 @echo off
 setlocal
+cd /d "%~dp0"
+
+:: The Node.js version offered for download when none (or a too old one) is installed.
+:: The minimum the tool accepts is checked further down and must match "engines" in app\package.json.
+set "NODE_DOWNLOAD_VERSION=24.22.3"
 
 echo ==========================================
 echo      Steam Library Scraper Installer
 echo ==========================================
 echo.
-:: 1. Check for Node.js
-node -v >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [ERROR] Node.js is NOT installed.
-    echo.
-    echo Attempting to download Node.js installer...
-    powershell -Command "Invoke-WebRequest -Uri 'https://nodejs.org/dist/v20.11.0/node-v20.11.0-x64.msi' -OutFile 'node_installer.msi'"
-    
-    if exist node_installer.msi (
-        echo.
-        echo Launching Node.js installer...
-        echo Please follow the installation steps.
-        start /wait node_installer.msi
-    
-        del node_installer.msi
-        echo.
-        echo [IMPORTANT] Please RESTART your computer to complete the installation.
-        echo After restarting, run this 'setup.bat' file again.
-        pause
-        exit /b
-    ) else (
-        echo Failed to download Node.js. Please install it manually from https://nodejs.org/
-        pause
-        exit /b
-    )
-) else (
-    echo [OK] Node.js is installed.
-)
 
-:: 2. Verify Project Structure
-if not exist "app\package.json" (
-    echo [ERROR] Could not find the 'app' folder.
-    echo Please make sure you downloaded all files correctly.
-    pause
-    exit /b
-)
+if not exist "app\package.json" goto :missing_app
 
-:: 3. Install Dependencies & Playwright (Inside app folder)
+:: 1. Node.js
+where node >nul 2>&1
+if errorlevel 1 goto :node_missing
+
+node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)"
+if errorlevel 1 goto :node_too_old
+echo [OK] Node.js is installed.
+
+:: 2. The tool and its browser
 echo.
-echo [STEP 1/4] Installing Project Dependencies...
-cd app
-call npm install
-if %errorlevel% neq 0 (
-    echo [ERROR] Failed to install dependencies. Check your internet connection.
-    cd ..
-    pause
-    exit /b
-)
+echo [STEP 1/3] Installing the tool...
+pushd app
+call npm ci --omit=dev --no-audit --no-fund
+if errorlevel 1 goto :npm_failed
 
 echo.
-echo [STEP 2/4] Installing Browser Engines...
-call npx playwright install
-if %errorlevel% neq 0 (
-    echo [ERROR] Failed to install browsers.
-    cd ..
-    pause
-    exit /b
-)
-cd ..
+echo [STEP 2/3] Installing the browser (Chromium)...
+call npx playwright install chromium
+if errorlevel 1 goto :browser_failed
+popd
 
-:: 4. Create the Runner Shortcut
+:: 3. The launcher. It is created here, not shipped, so that a fresh download shows one thing to click.
 echo.
-echo [STEP 3/4] Creating shortcut 'run_scraper.bat'...
-(
-echo @echo off
-echo echo Starting Steam Library Scraper...
-echo cd app
-echo call npm start
-echo pause
-) > run_scraper.bat
-
-:: 5. Create Configuration File
-echo.
-echo [STEP 4/4] Configuration
-echo.
-echo Please enter your Steam Custom URL ID.
-echo (Example: from steamcommunity.com/id/YourPlantDad, enter "YourPlantDad")
-echo.
-set /p STEAM_ID="Enter Steam ID: "
-
-echo.
-echo Generating settings file...
-
-:: We use Node to write the JSON to avoid Batch escaping issues with the complex template
-node -e "const fs = require('fs'); const settings = { steamAccountID: '%STEAM_ID%', markdownTemplate: \`---\ntitle: \"[[\\\${game.name.replace(/\\\"/g, '\\\\\\\"')}]]\"\nreleaseDate: \\\${releaseDateStr}\ndevelopers:\n\\\${storeData?.developers?.map(d => toWikiLink(d)).join('\\\\n') || \"\"}\npublishers:\n\\\${storeData?.publishers?.map(p => toWikiLink(p)).join('\\\\n') || \"\"}\ngenres:\n\\\${storeData?.genres?.map(g => toWikiLink(g.description)).join('\\\\n') || \"\"}\nurl: https://store.steampowered.com/app/\\\${game.steamAppID}\nreleased: \\\${isReleased}\nmetacriticRating: \\\${storeData?.metacritic?.score || 0}\nplayed: \\\${playtime > 0}\nplaytimeHours: \\\${playtime}\nachievementsTotal: \\\${game.totalAchievements}\nachievementsUnlocked: \\\${game.myAchievements}\ncompletionRate: \\\${completionRate}%%\npersonalRating: 0\ntype: game\nplatform: steam\nid: \\\${game.steamAppID}\ntags: \n  - steamgame\n  - \\\${playtime > 0 ? (playtime > 2 ? \"status/playing\" : \"status/backlog\") : \"status/wishlist\"}\nimage: \\\${storeData?.header_image || \"\"}\n---\n![Cover](\\\${storeData?.header_image || \"\"})\n\n> [!summary] Description\n> \\\${summary}\n\n## 📊 My Stats\n- **Status**: \\\${playtime > 0 ? (playtime > 2 ? \"Playing\" : \"Backlog\") : \"Wishlist/Backlog\"}\n- **Playtime**: \\\${formatDuration(playtime * 3600000)} (\\\${playtime} hours)\n- **Last Played**: \\\${game.lastPlayed ? new Date(Number(game.lastPlayed) * 1000).toLocaleDateString() : \"Never\"}\n- **Completion**: \\\${completionRate}%% (\\\${game.myAchievements}/\\\${game.totalAchievements})\n\n## 🔗 Links\n- [Steam Store](https://store.steampowered.com/app/\\\${game.steamAppID})\n- [ProtonDB (Linux/Deck Compatibility)](https://www.protondb.com/app/\\\${game.steamAppID})\n- [SteamDB](https://steamdb.info/app/\\\${game.steamAppID}/)\` }; fs.writeFileSync('scraper-settings.json', JSON.stringify(settings, null, 2));"
+echo [STEP 3/3] Creating 'run_scraper.bat'...
+> run_scraper.bat echo @echo off
+>> run_scraper.bat echo cd /d "%%~dp0app"
+>> run_scraper.bat echo node src/main.ts
+>> run_scraper.bat echo pause
 
 echo.
 echo ==========================================
 echo        INSTALLATION COMPLETE!
 echo ==========================================
 echo.
-echo Settings saved to scraper-settings.json.
-echo You can now double-click 'run_scraper.bat' to start the tool.
+echo Double-click 'run_scraper.bat' to start the tool.
+echo It asks for your Steam ID the first time.
 echo.
 pause
+exit /b 0
+
+:missing_app
+echo [ERROR] Could not find the 'app' folder next to this file.
+echo Please make sure you downloaded and unzipped all files.
+pause
+exit /b 1
+
+:node_missing
+echo [!] Node.js is not installed. The tool needs it to run.
+goto :node_download
+
+:node_too_old
+echo [!] Your Node.js is too old. The tool needs version 22.18 or newer.
+echo Press a key to download and install a current version, or close this window to cancel.
+pause >nul
+goto :node_download
+
+:node_download
+echo.
+echo Downloading the Node.js installer...
+powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri 'https://nodejs.org/dist/v%NODE_DOWNLOAD_VERSION%/node-v%NODE_DOWNLOAD_VERSION%-x64.msi' -OutFile 'node_installer.msi' } catch { exit 1 }"
+if not exist node_installer.msi goto :node_download_failed
+echo Launching the Node.js installer. Please follow its steps.
+start /wait node_installer.msi
+del node_installer.msi
+echo.
+echo [IMPORTANT] Close this window and double-click 'setup.bat' again.
+echo If it still reports a problem with Node.js, restart your computer first.
+pause
+exit /b 1
+
+:node_download_failed
+echo [ERROR] Could not download Node.js. Please install the LTS version from https://nodejs.org/
+echo and then double-click 'setup.bat' again.
+pause
+exit /b 1
+
+:npm_failed
+popd
+echo.
+echo [ERROR] Could not install the tool. Check your internet connection and try again.
+pause
+exit /b 1
+
+:browser_failed
+popd
+echo.
+echo [ERROR] Could not install the browser. Check your internet connection and try again.
+pause
+exit /b 1

@@ -1,5 +1,13 @@
-# Created by setup.bat and by running the tool. They hold the user's Steam ID and library data.
+# Dependencies
+node_modules/
+
+# The tool's own cache of Steam store lookups
+app/.cache/
+
+# Created by setup.bat and by running the tool. They hold the user's Steam ID, their own note
+# template and their library data.
 scraper-settings.json
+note-template.md
 run_scraper.bat
 output/
 

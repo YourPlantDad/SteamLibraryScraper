@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games fixture</title>
+<style>
+    .row { display: block; padding: 8px; border: 1px solid #888; margin: 4px; }
+    .stat { display: block; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div>
+    <span>All Games</span>
+</div>
+
+<!-- Played game with all three stats -->
+<div role="button" class="row">
+    <img alt="Alpha Quest" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+    <a href="https://steamcommunity.com/app/100/">Alpha Quest</a>
+    <div class="stat"><div>TOTAL PLAYED</div><div>1,003.9 hours</div></div>
+    <div class="stat"><div>LAST PLAYED</div><div>12 Jun, 2023</div></div>
+    <div class="stat"><div>ACHIEVEMENTS</div><div>637/641</div></div>
+</div>
+
+<!-- Playtime in minutes, played yesterday -->
+<div role="button" class="row">
+    <img alt="Beta Blocks" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+    <a href="https://steamcommunity.com/app/200/">Beta Blocks</a>
+    <div class="stat"><div>TOTAL PLAYED</div><div>45 minutes</div></div>
+    <div class="stat"><div>LAST PLAYED</div><div>Yesterday</div></div>
+    <div class="stat"><div>ACHIEVEMENTS</div><div>3 / 10</div></div>
+</div>
+
+<!-- Never played: achievements, but no playtime or last-played label -->
+<div role="button" class="row">
+    <img alt="Gamma Garden" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+    <a href="https://steamcommunity.com/app/300/">Gamma Garden</a>
+    <div class="stat"><div>ACHIEVEMENTS</div><div>0 / 25</div></div>
+</div>
+
+<!-- No achievements label -->
+<div role="button" class="row">
+    <img alt="Delta Drive" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+    <a href="https://steamcommunity.com/app/400/">Delta Drive</a>
+    <div class="stat"><div>TOTAL PLAYED</div><div>2.5 hours</div></div>
+    <div class="stat"><div>LAST PLAYED</div><div>Today</div></div>
+</div>
+
+<!-- Duplicate of the first row -->
+<div role="button" class="row">
+    <img alt="Alpha Quest" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+    <a href="https://steamcommunity.com/app/100/">Alpha Quest</a>
+    <div class="stat"><div>TOTAL PLAYED</div><div>1,003.9 hours</div></div>
+</div>
+
+<!-- A button that only holds an avatar image: not a game -->
+<div role="button" class="row">
+    <img alt="Profile avatar" width="20" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+</div>
+</body>
+</html>
