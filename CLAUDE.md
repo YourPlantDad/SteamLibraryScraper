@@ -123,6 +123,23 @@ Things that span files:
 - **Errors meant for the user are `UserFacingError`** (`src/types.ts`). `main.ts` prints their
   message alone and prints a stack trace for anything else.
 
+## Open items
+
+As of 2026-11-30. Remove an item when it is done.
+
+- **Ctrl+C during a running export** is handled in `src/prompt.ts` but has only been checked in
+  code. Nobody has pressed it in a real terminal yet.
+- **Wide characters in the live status.** `fit()` in `src/screen.ts` cuts lines by character
+  count, not terminal cells, so a game name with East Asian characters can wrap and leave a stray
+  row. Fixing it needs a cell-width function.
+- **The CSV has not been opened in a spreadsheet program.** It is comma-separated with a decimal
+  point. The owner's Windows region uses a decimal comma, so a spreadsheet may misread the numbers
+  on a plain double-click. No program was named to match, so the dialect was left standard.
+- **The notes export hides its template line.** "Using the default note template: ..." is printed
+  just before the lookup screen clears, so it is never seen at a keyboard.
+- **The owner no longer uses Obsidian.** The per-game notes stay supported, but the single-file
+  CSV and Markdown exports are what gets used. Weigh new work accordingly.
+
 ## setup.bat
 
 - It is stored with CRLF line endings and `.gitattributes` marks `*.bat` as `-text` so that
