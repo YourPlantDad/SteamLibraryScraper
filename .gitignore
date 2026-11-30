@@ -1,0 +1,7 @@
+# Created by setup.bat and by running the tool. They hold the user's Steam ID and library data.
+scraper-settings.json
+run_scraper.bat
+output/
+
+# Left behind if the Node.js download in setup.bat is interrupted
+node_installer.msi
