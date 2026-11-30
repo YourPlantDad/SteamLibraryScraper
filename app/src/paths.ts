@@ -19,6 +19,8 @@ export const paths = {
     scrapes: path.join(ROOT_DIR, 'output', 'raw_data'),
     /** The untouched strings of the most recent scrape, for diagnosing a page Steam has changed. */
     lastRawScrape: path.join(ROOT_DIR, 'output', 'debug', 'last-scrape-raw.json'),
+    /** The folder for the single-file exports (CSV and Markdown table). */
+    library: path.join(ROOT_DIR, 'output'),
     notes: path.join(ROOT_DIR, 'output', 'obsidian_library'),
     storeCache: path.join(APP_DIR, '.cache', 'steam-store'),
 } as const;
