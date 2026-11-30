@@ -9,6 +9,8 @@ import { describe, it } from 'node:test';
 import {
     createLookupProgress,
     createProgressDisplay,
+    detailsOfferLines,
+    lookupIntroLine,
     lookupStatusLine,
     progressDetailLine,
     waitStatusLine,
@@ -199,6 +201,50 @@ describe('status wording', () => {
 
     it('formats the detail line', () => {
         assert.equal(progressDetailLine({ done: 125, total: 669, name: 'Portal' }), '[125/669] Portal');
+    });
+});
+
+describe('detailsOfferLines', () => {
+    const intro = "The file can also list each game's release date, genres and developers, taken from the Steam store.";
+
+    it('explains the one-off lookup when nothing is remembered', () => {
+        assert.deepEqual(detailsOfferLines(669, { uncached: 669, duration: '16 minutes and 43 seconds' }), [
+            intro,
+            'Each game has to be looked up there once, which takes about 16 minutes and 43 seconds for your 669 games. ' +
+                'After that they are remembered for 30 days.',
+        ]);
+    });
+
+    it('says how many are remembered when some are', () => {
+        assert.deepEqual(detailsOfferLines(669, { uncached: 57, duration: '1 minute and 26 seconds' }), [
+            intro,
+            '612 of your 669 games are remembered from an earlier export. The other 57 have to be looked up, which takes about 1 minute and 26 seconds.',
+        ]);
+    });
+
+    it('uses the singular for one game left', () => {
+        assert.equal(
+            detailsOfferLines(10, { uncached: 1, duration: '2 seconds' })[1],
+            '9 of your 10 games are remembered from an earlier export. The other one has to be looked up, which takes about 2 seconds.',
+        );
+    });
+
+    it('says it takes a moment when everything is remembered', () => {
+        assert.deepEqual(detailsOfferLines(669, null), [
+            intro,
+            'All 669 games are remembered from an earlier export, so this takes a moment.',
+        ]);
+    });
+});
+
+describe('lookupIntroLine', () => {
+    it('names the format', () => {
+        assert.equal(lookupIntroLine('csv', 669), 'Exporting 669 games to a CSV file, with details from the Steam store.');
+        assert.equal(lookupIntroLine('markdown', 3), 'Exporting 3 games to a Markdown file, with details from the Steam store.');
+    });
+
+    it('describes the notes export', () => {
+        assert.equal(lookupIntroLine('notes', 669), 'Writing one note per game for 669 games, with details from the Steam store.');
     });
 });
 

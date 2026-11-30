@@ -74,6 +74,35 @@ export function createProgressDisplay(stream: NodeJS.WriteStream = process.stdou
     };
 }
 
+/**
+ * What is printed before the question whether to add store details: first what the details are,
+ * then how much of the lookup is already remembered, so the question needs no prior knowledge.
+ * `cost` is null when every game is remembered.
+ */
+export function detailsOfferLines(total: number, cost: { uncached: number; duration: string } | null): string[] {
+    const intro = "The file can also list each game's release date, genres and developers, taken from the Steam store.";
+    if (cost === null) return [intro, `All ${total} games are remembered from an earlier export, so this takes a moment.`];
+    if (cost.uncached === total) {
+        return [
+            intro,
+            `Each game has to be looked up there once, which takes about ${cost.duration} for your ${total} games. ` +
+                'After that they are remembered for 30 days.',
+        ];
+    }
+    const other = cost.uncached === 1 ? 'The other one has' : `The other ${cost.uncached} have`;
+    return [
+        intro,
+        `${total - cost.uncached} of your ${total} games are remembered from an earlier export. ` +
+            `${other} to be looked up, which takes about ${cost.duration}.`,
+    ];
+}
+
+/** The line that says what a lookup run is making, shown under the header of its fresh screen. */
+export function lookupIntroLine(kind: 'csv' | 'markdown' | 'notes', total: number): string {
+    if (kind === 'notes') return `Writing one note per game for ${total} games, with details from the Steam store.`;
+    return `Exporting ${total} games to a ${kind === 'csv' ? 'CSV' : 'Markdown'} file, with details from the Steam store.`;
+}
+
 /** The first of the two lines while lookups run. */
 export function lookupStatusLine(lookupsLeft: number, msLeft: number): string {
     if (lookupsLeft === 0) return 'Steam store details are saved from an earlier export';

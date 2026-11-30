@@ -19,7 +19,14 @@ import {
 } from './scrape/scrape-files.ts';
 import { createStoreClient, lookupCost } from './store-api.ts';
 import type { LookupProgress } from './store-api.ts';
-import { clearScreen, createLookupProgress, createProgressDisplay, isInteractive } from './screen.ts';
+import {
+    clearScreen,
+    createLookupProgress,
+    createProgressDisplay,
+    detailsOfferLines,
+    isInteractive,
+    lookupIntroLine,
+} from './screen.ts';
 import type { LookupProgressHandlers } from './screen.ts';
 import { generateNotes } from './notes/generate-notes.ts';
 import { exportLibrary } from './table/export-library.ts';
@@ -88,10 +95,23 @@ function newStoreClient() {
  * Runs an export that looks games up in the store. In the menu on a real terminal it shows a live
  * status block; everywhere else `run` gets no callback and the export logs as it always did.
  */
-async function withLookupDisplay<T>(run: (onProgress?: (progress: LookupProgress) => void) => Promise<T>): Promise<T> {
+async function withLookupDisplay<T>(
+    intro: string,
+    lookupsNeeded: boolean,
+    run: (onProgress?: (progress: LookupProgress) => void) => Promise<T>,
+): Promise<T> {
     if (!menuMode || !isInteractive()) return run();
-    console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far is kept.');
+    // A fresh screen, so the question and answer above do not sit between the header and the status.
+    clearScreen();
+    console.log(SHORT_HEADER.join('\n'));
     console.log('');
+    console.log(intro);
+    console.log('');
+    // Without lookups the export is over in a moment and there is nothing to wait for.
+    if (lookupsNeeded) {
+        console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far is kept.');
+        console.log('');
+    }
     const display = createProgressDisplay();
     const handlers = createLookupProgress(display);
     activeProgress = handlers;
@@ -131,14 +151,10 @@ async function exportAction(id: SteamId, format: LibraryFormat, details: boolean
     const store = newStoreClient();
     let withDetails = details;
     if (withDetails === null) {
-        const cost = lookupCost(games, store);
-        console.log(
-            cost === null
-                ? '\nDetails are already saved from an earlier export, so this takes a moment.'
-                : `\nDetails need a Steam store lookup for ${cost.uncached} ${cost.uncached === 1 ? 'game' : 'games'}, ` +
-                      `which takes about ${cost.duration}.`,
-        );
-        withDetails = await askYesNo('Add details from the Steam store (release date, genres, developers)? (y/n): ');
+        console.log('');
+        for (const line of detailsOfferLines(games.length, lookupCost(games, store))) console.log(line);
+        console.log('');
+        withDetails = await askYesNo('Add these details? (y/n): ');
     }
 
     const scrapedAt = scrapeTimestamp(scrapeFile) ?? fs.statSync(scrapeFile).mtime;
@@ -153,7 +169,9 @@ async function exportAction(id: SteamId, format: LibraryFormat, details: boolean
             ...(onProgress ? { onProgress } : {}),
             log: console.log,
         });
-    const result = await (withDetails ? withLookupDisplay(exportWith) : exportWith());
+    const result = await (withDetails
+        ? withLookupDisplay(lookupIntroLine(format, games.length), lookupCost(games, store) !== null, exportWith)
+        : exportWith());
 
     console.log(`\nDone! Exported ${result.games} games to: ${result.file}`);
     if (withDetails) console.log(`${result.withoutStoreData} of them have no store data.`);
@@ -170,7 +188,7 @@ async function notesAction(id: SteamId): Promise<void> {
 
     const templateSource = fs.readFileSync(templateFile, 'utf-8');
     const store = newStoreClient();
-    const result = await withLookupDisplay(onProgress =>
+    const result = await withLookupDisplay(lookupIntroLine('notes', games.length), lookupCost(games, store) !== null, onProgress =>
         generateNotes({
             games,
             templateSource,
