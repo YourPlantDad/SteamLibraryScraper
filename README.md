@@ -119,7 +119,7 @@ The CSV uses commas between fields and a point in decimals (`1003.9`), which is 
 One note per game in `output/obsidian_library`, with YAML properties (playtime, achievements, genres, developers, release date, tags) and a short description, cover image and links. Copy the folder into your Obsidian vault. Notes always include store details.
 
 ### Store details take time
-The first export with store details looks up every game in the Steam store, at one game per 1.5 seconds to stay within Steam's rate limits. A library of 500 games takes about 13 minutes. The answers are remembered for 30 days, so later exports take seconds.
+The first export with store details looks up every game in the Steam store, at one game per 1.5 seconds to stay within Steam's rate limits. A library of 500 games takes about 13 minutes. The answers are cached on your computer for 30 days, so later exports take seconds. The tool tells you how many games are already cached before it asks whether to add the details.
 
 ### Your edits to notes are kept
 You can generate the notes again after every scrape. The stats are refreshed and your own additions survive:
