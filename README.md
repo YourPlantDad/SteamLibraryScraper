@@ -87,6 +87,9 @@ One file per scrape in `output/raw_data`:
 ```
 _(The comments are only here to explain the fields. The real file has none.)_
 
+### If a number looks wrong
+Every scrape also saves the exact text it read from the page, before any interpretation, to `output/debug/last-scrape-raw.json`. If a playtime, date or achievement count is off, that file shows what Steam displayed. Please include it when you report a problem. It holds the same information as the scrape itself, nothing more.
+
 ### Markdown
 One note per game in `output/obsidian_library`, with YAML properties (playtime, achievements, genres, developers, release date, tags) and a short description, cover image and links. Copy the folder into your Obsidian vault.
 

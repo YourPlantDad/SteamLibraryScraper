@@ -53,11 +53,18 @@ The browser test proves the two halves still fit together, against a fixture tha
 assumptions below. It does not prove the assumptions still hold on Steam. After changing anything
 in `scrape-library.ts`, say that a live run is still needed.
 
+Every scrape writes those raw strings to `output/debug/last-scrape-raw.json`. When values come out
+wrong, read that file, turn the offending strings into unit tests for `parse-row.ts`, and fix the
+parser; that needs no new login.
+
 Assumptions about Steam's page, all in `scrape-library.ts`:
 
 - The page is forced to English (`l=english` and a `Steam_Language` cookie) because the login
   check and the field labels match English text: `All Games`, `TOTAL PLAYED`, `LAST PLAYED`,
   `ACHIEVEMENTS`.
+- Forcing English does not fix the number format. Steam formats numbers by the account's region:
+  a decimal comma (`393,2 hours`) was seen on the English page on 2026-11-30. `parseLocalisedNumber`
+  in `parse-row.ts` therefore never assumes which character is the decimal separator.
 - A game row is a `div[role="button"]` containing an `img`; the name is the image's `alt` and the
   app ID comes from a link containing `/app/<id>`.
 - Rows load lazily and stay in the DOM, so scrolling continues until the row count stops growing.
