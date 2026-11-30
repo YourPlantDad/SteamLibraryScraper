@@ -11,7 +11,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { generateNotes } from '../../src/notes/generate-notes.ts';
 import type { GenerateNotesOptions } from '../../src/notes/generate-notes.ts';
-import type { StoreClient, StoreLookup } from '../../src/notes/store-api.ts';
+import type { StoreClient, StoreLookup } from '../../src/store-api.ts';
 import { UserFacingError } from '../../src/types.ts';
 import type { GameData, SteamStoreData } from '../../src/types.ts';
 

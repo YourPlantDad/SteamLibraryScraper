@@ -12,7 +12,7 @@ import { paths } from './paths.ts';
 import { loadSettings, migrateLegacyTemplate, parseSteamId, saveSettings } from './settings.ts';
 import { scrapeLibrary } from './scrape/scrape-library.ts';
 import { findLatestScrape, readScrape, writeRawScrape, writeScrape } from './scrape/scrape-files.ts';
-import { createStoreClient } from './notes/store-api.ts';
+import { createStoreClient } from './store-api.ts';
 import { generateNotes } from './notes/generate-notes.ts';
 
 const ACTIONS = ['scrape', 'notes', 'all'] as const;

@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createStoreClient } from '../../src/notes/store-api.ts';
-import type { StoreClientOptions } from '../../src/notes/store-api.ts';
+import { createStoreClient, describeLookupCost } from '../../src/store-api.ts';
+import type { StoreClientOptions } from '../../src/store-api.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -258,3 +258,18 @@ describe('createStoreClient', () => {
         assert.deepEqual(sleeps, [100]);
     });
 });
+
+describe('describeLookupCost', () => {
+    const games = [1, 2, 3].map(id => ({ name: `g${id}`, steamAppID: id, playtime: false as const, lastPlayed: false as const, myAchievements: 0, totalAchievements: 0 }));
+    const store = (cached: number[]) => ({ isCached: (id: number) => cached.includes(id), lookup: async () => ({ status: 'missing' as const }) });
+
+    it('counts only uncached games and estimates 1.5 seconds each', () => {
+        assert.equal(describeLookupCost(games, store([1])), '2 games need a Steam store lookup, which takes about 0 minutes and 3 seconds.');
+        assert.equal(describeLookupCost(games, store([1, 2])), '1 game needs a Steam store lookup, which takes about 0 minutes and 2 seconds.');
+    });
+
+    it('returns null when everything is cached', () => {
+        assert.equal(describeLookupCost(games, store([1, 2, 3])), null);
+    });
+});
+

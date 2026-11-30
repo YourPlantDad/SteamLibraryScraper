@@ -11,9 +11,9 @@ import type { GameData } from '../types.ts';
 import { assignNoteNames } from './filenames.ts';
 import { mergeNote } from './merge-note.ts';
 import { buildNoteContext } from './note-context.ts';
-import type { StoreClient } from './store-api.ts';
+import { describeLookupCost } from '../store-api.ts';
+import type { StoreClient } from '../store-api.ts';
 import { compileTemplate } from './template.ts';
-import { formatDuration } from './text.ts';
 
 export interface GenerateNotesOptions {
     games: GameData[];
@@ -35,8 +35,6 @@ export interface GenerateNotesResult {
     /** Distinct render-time errors. */
     templateErrors: string[];
 }
-
-const STORE_INTERVAL_MS = 1500;
 
 function readIfExists(file: string): string | null {
     try {
@@ -61,11 +59,8 @@ export async function generateNotes(options: GenerateNotesOptions): Promise<Gene
     fs.mkdirSync(outputDir, { recursive: true });
     const names = assignNoteNames(games);
 
-    const uncached = games.filter(game => !store.isCached(game.steamAppID)).length;
-    if (uncached > 0) {
-        const noun = uncached === 1 ? 'game needs' : 'games need';
-        log(`${uncached} ${noun} a Steam store lookup, which takes about ${formatDuration(uncached * STORE_INTERVAL_MS)}.`);
-    }
+    const cost = describeLookupCost(games, store);
+    if (cost !== null) log(cost);
 
     const result: GenerateNotesResult = {
         created: 0,

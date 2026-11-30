@@ -4,6 +4,8 @@
     License: GPLv3
 */
 
+import type { SteamStoreData } from './types.ts';
+
 export interface CalendarDate {
     year: number;
     /** 1-12. */
@@ -85,4 +87,18 @@ export function toIsoDate(date: CalendarDate): string {
 /** Local midnight, because Steam shows dates in the viewer's local time. */
 export function toUnixSeconds(date: CalendarDate): number {
     return Math.floor(new Date(date.year, date.month - 1, date.day).getTime() / 1000);
+}
+
+/**
+ * A store release date as the exports show it: ISO when Steam gave a full day, else Steam's own
+ * text ("Coming soon", "Q3 2025").
+ */
+export function releaseDateText(storeData: SteamStoreData | null, now: Date): string {
+    const text = storeData?.release_date?.date;
+    if (!text) return '';
+    if (/\b\d{4}\b/.test(text)) {
+        const parsed = parseSteamDate(text, now);
+        if (parsed) return toIsoDate(parsed);
+    }
+    return text;
 }

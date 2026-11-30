@@ -6,7 +6,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SteamStoreData } from '../types.ts';
+import type { GameData, SteamStoreData } from './types.ts';
+import { formatDuration } from './text.ts';
 
 export type StoreLookup =
     | { status: 'found'; data: SteamStoreData }
@@ -58,11 +59,22 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+/** Spacing between live requests; also what the time estimate is based on. */
+export const STORE_INTERVAL_MS = 1500;
+
+/** The sentence that tells the user what store lookups will cost, or null when everything is cached. */
+export function describeLookupCost(games: GameData[], store: StoreClient): string | null {
+    const uncached = games.filter(game => !store.isCached(game.steamAppID)).length;
+    if (uncached === 0) return null;
+    const noun = uncached === 1 ? 'game needs' : 'games need';
+    return `${uncached} ${noun} a Steam store lookup, which takes about ${formatDuration(uncached * STORE_INTERVAL_MS)}.`;
+}
+
 export function createStoreClient(options: StoreClientOptions): StoreClient {
     const fetchImpl = options.fetchImpl ?? fetch;
     const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const now = options.now ?? Date.now;
-    const minIntervalMs = options.minIntervalMs ?? 1500;
+    const minIntervalMs = options.minIntervalMs ?? STORE_INTERVAL_MS;
     let lastRequestStart: number | null = null;
     // Without this, every remaining game would sit through the whole retry ladder again.
     let consecutiveFailures = 0;
