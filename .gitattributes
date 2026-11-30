@@ -1,0 +1,6 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Batch files must reach Windows users with CRLF line endings, also through "Download ZIP".
+# Storing them unconverted guarantees that.
+*.bat -text
