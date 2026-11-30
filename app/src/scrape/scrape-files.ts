@@ -56,6 +56,19 @@ export function findLatestScrape(dir: string, steamId: string): string | null {
     return best === null ? null : path.join(dir, `${prefix}${best}.json`);
 }
 
+/** The local time encoded in a scrape file's name, or null when the name is not one of ours. */
+export function scrapeTimestamp(file: string): Date | null {
+    const match = /^SteamScrape_.*_(\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})\.json$/.exec(path.basename(file));
+    if (!match) return null;
+    const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
+    const date = new Date(year, month - 1, day, hour, minute);
+    // new Date rolls 2026-13-45 over silently; a name that does not round-trip is not a real time.
+    const valid =
+        date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day &&
+        date.getHours() === hour && date.getMinutes() === minute;
+    return valid ? date : null;
+}
+
 export function readScrape(file: string): GameData[] {
     const bad = (why: string) => new UserFacingError(`The scrape file is not usable (${why}): ${file}`);
     let parsed: unknown;

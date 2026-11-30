@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { findLatestScrape, readScrape, scrapeFileName, writeRawScrape, writeScrape } from '../../src/scrape/scrape-files.ts';
+import { findLatestScrape, readScrape, scrapeFileName, scrapeTimestamp, writeRawScrape, writeScrape } from '../../src/scrape/scrape-files.ts';
 import type { GameData } from '../../src/types.ts';
 import { UserFacingError } from '../../src/types.ts';
 
@@ -124,5 +124,19 @@ describe('scrape files', () => {
 
     it('readScrape rejects a missing file with a UserFacingError', () => {
         assert.throws(() => readScrape(path.join(dir, 'nope.json')), UserFacingError);
+    });
+
+    it('scrapeTimestamp reads the local time from the name, also with an underscore in the ID', () => {
+        assert.deepEqual(scrapeTimestamp('SteamScrape_bob_2026-11-30 1405.json'), new Date(2026, 10, 30, 14, 5));
+        assert.deepEqual(scrapeTimestamp(path.join(dir, 'SteamScrape_my_id_2_2025-01-02 0003.json')), new Date(2025, 0, 2, 0, 3));
+        const now = new Date(2026, 5, 1, 9, 7);
+        assert.deepEqual(scrapeTimestamp(scrapeFileName('x_y', now)), now);
+    });
+
+    it('scrapeTimestamp returns null for names that do not match', () => {
+        assert.equal(scrapeTimestamp('SteamScrape_bob_2026-11-30.json'), null);
+        assert.equal(scrapeTimestamp('notes.json'), null);
+        assert.equal(scrapeTimestamp('SteamScrape_bob_2026-11-30 1405.txt'), null);
+        assert.equal(scrapeTimestamp('SteamScrape_bob_2026-13-45 2575.json'), null);
     });
 });

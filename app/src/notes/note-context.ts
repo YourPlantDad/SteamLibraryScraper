@@ -5,8 +5,8 @@
 */
 
 import type { GameData, SteamStoreData } from '../types.ts';
-import { parseSteamDate, toIsoDate } from '../steam-date.ts';
-import { formatDuration, htmlToPlainText } from './text.ts';
+import { releaseDateText } from '../steam-date.ts';
+import { formatDuration, htmlToPlainText } from '../text.ts';
 
 /** The variables a note template can use. Renaming one breaks users' own templates. */
 export interface NoteContext {
@@ -21,16 +21,6 @@ export interface NoteContext {
     summary: string;
     formatDuration: (ms: number) => string;
     toWikiLink: (value: string) => string;
-}
-
-function releaseDateText(storeData: SteamStoreData | null, now: Date): string {
-    const text = storeData?.release_date?.date;
-    if (!text) return '';
-    if (/\b\d{4}\b/.test(text)) {
-        const parsed = parseSteamDate(text, now);
-        if (parsed) return toIsoDate(parsed);
-    }
-    return text;
 }
 
 export function buildNoteContext(

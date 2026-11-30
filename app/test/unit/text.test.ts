@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatDuration, htmlToPlainText } from '../../src/notes/text.ts';
+import { formatDuration, htmlToPlainText } from '../../src/text.ts';
 
 describe('htmlToPlainText', () => {
     it('turns br variants into a space and strips other tags', () => {
