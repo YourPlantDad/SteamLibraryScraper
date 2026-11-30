@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatDuration, htmlToPlainText } from '../../src/text.ts';
+import { formatDuration, formatTimeLeft, htmlToPlainText } from '../../src/text.ts';
 
 describe('htmlToPlainText', () => {
     it('turns br variants into a space and strips other tags', () => {
@@ -53,5 +53,18 @@ describe('formatDuration', () => {
         for (const value of [-5, NaN, Infinity, -Infinity]) {
             assert.equal(formatDuration(value), '0 minutes and 0 seconds');
         }
+    });
+});
+
+describe('formatTimeLeft', () => {
+    it('says less than a minute under 60 seconds, and for bad input', () => {
+        for (const ms of [0, 1500, 59_999, -1, NaN]) assert.equal(formatTimeLeft(ms), 'less than a minute left');
+    });
+
+    it('rounds to whole minutes', () => {
+        assert.equal(formatTimeLeft(60_000), 'about 1 minute left');
+        assert.equal(formatTimeLeft(89_000), 'about 1 minute left');
+        assert.equal(formatTimeLeft(90_000), 'about 2 minutes left');
+        assert.equal(formatTimeLeft(667 * 1500), 'about 17 minutes left');
     });
 });

@@ -11,8 +11,8 @@ import type { GameData } from '../types.ts';
 import { assignNoteNames } from './filenames.ts';
 import { mergeNote } from './merge-note.ts';
 import { buildNoteContext } from './note-context.ts';
-import { describeLookupCost } from '../store-api.ts';
-import type { StoreClient } from '../store-api.ts';
+import { lookupCost, lookupStartMessage, STORE_INTERVAL_MS } from '../store-api.ts';
+import type { LookupProgress, StoreClient } from '../store-api.ts';
 import { compileTemplate } from './template.ts';
 
 export interface GenerateNotesOptions {
@@ -21,6 +21,8 @@ export interface GenerateNotesOptions {
     outputDir: string;
     store: StoreClient;
     log: (line: string) => void;
+    /** Called before each game's lookup. When given, the start and per-game lines are not logged. */
+    onProgress?: (progress: LookupProgress) => void;
     now?: Date;
 }
 
@@ -46,7 +48,7 @@ function readIfExists(file: string): string | null {
 }
 
 export async function generateNotes(options: GenerateNotesOptions): Promise<GenerateNotesResult> {
-    const { games, outputDir, store, log } = options;
+    const { games, outputDir, store, log, onProgress } = options;
     const now = options.now ?? new Date();
 
     const template = compileTemplate(options.templateSource);
@@ -59,8 +61,16 @@ export async function generateNotes(options: GenerateNotesOptions): Promise<Gene
     fs.mkdirSync(outputDir, { recursive: true });
     const names = assignNoteNames(games);
 
-    const cost = describeLookupCost(games, store);
-    if (cost !== null) log(cost);
+    // Decided once, up front: lookups themselves fill the cache, which would skew a later check.
+    const needsLookup = games.map(game => !store.isCached(game.steamAppID));
+    const cost = lookupCost(games, store);
+    // A caller that passes onProgress shows its own status, and log lines would break it.
+    if (cost !== null && !onProgress) log(lookupStartMessage(cost));
+    let lookupsLeft = needsLookup.filter(Boolean).length;
+    // Per-game lines are progress too, so they go quiet with onProgress; the totals still report them.
+    const note = (line: string) => {
+        if (!onProgress) log(line);
+    };
 
     const result: GenerateNotesResult = {
         created: 0,
@@ -75,6 +85,14 @@ export async function generateNotes(options: GenerateNotesOptions): Promise<Gene
     for (const [index, game] of games.entries()) {
         const noteName = names.get(game)!;
         const prefix = `[${index + 1}/${games.length}] ${noteName}:`;
+        onProgress?.({
+            done: index + 1,
+            total: games.length,
+            name: game.name,
+            lookupsLeft,
+            msLeft: lookupsLeft * STORE_INTERVAL_MS,
+        });
+        if (needsLookup[index]) lookupsLeft -= 1;
         const lookup = await store.lookup(game.steamAppID);
         const storeData = lookup.status === 'found' ? lookup.data : null;
 
@@ -90,21 +108,21 @@ export async function generateNotes(options: GenerateNotesOptions): Promise<Gene
             fs.writeFileSync(file, generated, 'utf8');
             result.created += 1;
             if (lookup.status !== 'found') result.withoutStoreData += 1;
-            log(`${prefix} created${noData}`);
+            note(`${prefix} created${noData}`);
         } else if (lookup.status === 'error') {
             result.skipped += 1;
-            log(`${prefix} skipped, kept the existing note (${lookup.reason})`);
+            note(`${prefix} skipped, kept the existing note (${lookup.reason})`);
         } else {
             const current = existing.replace(/\r\n/g, '\n');
             const merged = mergeNote({ existing: current, generated, template: options.templateSource });
             if (merged === current) {
                 result.unchanged += 1;
-                log(`${prefix} unchanged${noData}`);
+                note(`${prefix} unchanged${noData}`);
             } else {
                 fs.writeFileSync(file, merged, 'utf8');
                 result.updated += 1;
                 if (lookup.status !== 'found') result.withoutStoreData += 1;
-                log(`${prefix} updated${noData}`);
+                note(`${prefix} updated${noData}`);
             }
         }
     }

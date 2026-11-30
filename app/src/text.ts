@@ -50,3 +50,10 @@ export function formatDuration(ms: number): string {
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     return `${plural(hours, 'hour')} and ${plural(minutes, 'minute')}`;
 }
+
+/** What the user is told next to a progress line; whole minutes, and honest about the last one. */
+export function formatTimeLeft(ms: number): string {
+    if (!(ms >= 60_000)) return 'less than a minute left';
+    const minutes = Math.round(ms / 60_000);
+    return `about ${plural(minutes, 'minute')} left`;
+}
