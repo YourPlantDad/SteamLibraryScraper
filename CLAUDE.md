@@ -6,8 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A local tool that scrapes a Steam profile's game list with Playwright into JSON, then optionally
 turns that JSON into one Obsidian-flavoured Markdown note per game. It targets non-technical
-Windows users: `setup.bat` installs everything and the interactive menu in `app/src/cli.ts` is the
-intended entry point.
+Windows users: `setup.bat` installs everything and creates `run_scraper.bat`, which opens the
+interactive menu in `app/src/main.ts`. `README.md` is the user manual; keep it true when behaviour
+changes.
 
 ## Commands
 
@@ -15,71 +16,92 @@ All npm commands run from `app/`, not the repo root.
 
 | Command | What it does |
 | --- | --- |
-| `npm install; npx playwright install` | Install dependencies and browser engines (what `setup.bat` does) |
-| `npm start` | Interactive menu: scrape, convert, or both |
-| `npm run convert` | JSON to Markdown only, no browser |
-| `npm run scrape` | Scraper only. Needs `STEAM_ACCOUNT_ID` in the environment: `$env:STEAM_ACCOUNT_ID = '<id>'; npm run scrape` |
-| `npx playwright test --reporter=list` | Scraper with Playwright's normal output, for debugging failures |
+| `npm ci` | Install dependencies from the lockfile |
+| `npm run typecheck` | `tsc --noEmit` over `src/` and `test/` |
+| `npm test` | Unit tests (`node:test`), no browser, no network |
+| `node --test test/unit/<name>.test.ts` | One test file |
+| `node --test --test-name-pattern="<text>" test/unit/<name>.test.ts` | One test |
+| `npm run test:browser` | Page extraction against `test/browser/fixtures/` in headless Chromium. Needs `npx playwright install chromium` once |
+| `npm start` | The interactive menu |
+| `npm run scrape` / `npm run convert` | One action without the menu |
 
-There is no build step, linter, or unit test suite.
+CI (`.github/workflows/ci.yml`) runs typecheck and unit tests on Linux and Windows, and the browser
+test on Linux.
 
-- **`npm test` is the scraper, not a test suite.** The only `*.spec.ts` file is the scraper itself.
-  It opens a headed Chromium window and waits 45 seconds for a human to scan a Steam QR code, so
-  it cannot be run unattended as verification.
-- `ts-node` is not in `package.json`; `npx` fetches it on first use.
-- `npx tsc --noEmit` does not check the source: `tsconfig.json` includes only `*.ts` in `app/`,
-  which misses `src/`. Type errors in `cli.ts` and `json-to-md.ts` surface when `ts-node` runs them.
+There is no build step. Node runs the `.ts` files directly through type stripping, which constrains
+the code: erasable syntax only (no `enum`, `namespace` or constructor parameter properties),
+`import type` for types, and relative imports spelled with the `.ts` extension. `tsconfig.json`
+enforces all three. The minimum Node version is 22.18 and is stated in three places that must
+agree: `engines` in `app/package.json`, the version check in `setup.bat`, and the CI matrix.
+
+Playwright is the only runtime dependency. Do not add others; `fetch`, `node:test` and
+`node:readline` cover the rest.
+
+## What cannot be tested here
+
+A real scrape needs a person to scan a Steam QR code, so nothing automated exercises
+steamcommunity.com. There is no anonymous shortcut: Steam redirects the games page to its login
+screen even for public profiles (checked 2026-11-30). The split in `app/src/scrape/` exists to keep
+that untested surface small:
+
+- `collectRows` in `scrape-library.ts` runs inside the page and only copies raw strings out of the
+  DOM. It is serialised by Playwright, so it must stay self-contained (no references to anything
+  outside its own body).
+- `parse-row.ts` turns those strings into `GameData` in Node, as pure functions with unit tests.
+
+The browser test proves the two halves still fit together, against a fixture that mirrors the
+assumptions below. It does not prove the assumptions still hold on Steam. After changing anything
+in `scrape-library.ts`, say that a live run is still needed.
+
+Assumptions about Steam's page, all in `scrape-library.ts`:
+
+- The page is forced to English (`l=english` and a `Steam_Language` cookie) because the login
+  check and the field labels match English text: `All Games`, `TOTAL PLAYED`, `LAST PLAYED`,
+  `ACHIEVEMENTS`.
+- A game row is a `div[role="button"]` containing an `img`; the name is the image's `alt` and the
+  app ID comes from a link containing `/app/<id>`.
+- Rows load lazily and stay in the DOM, so scrolling continues until the row count stops growing.
+- The tab reads `All Games (<count>)`. This one is a guess that was never seen on the real page,
+  which is why it only feeds a warning when fewer games were read than listed.
 
 ## Architecture
 
-Two stages joined by files on disk, both driven by `cli.ts`:
+Two stages joined by files on disk, both started from `main.ts`:
 
-1. **Scrape** (`steam-library-scraper.spec.ts`). A Playwright test used as a script. `cli.ts`
-   spawns `npx playwright test` as a child process and passes the Steam ID through the
-   `STEAM_ACCOUNT_ID` environment variable. It writes
-   `output/raw_data/SteamScrape_<id>_<timestamp>.json`.
-2. **Convert** (`json-to-md.ts`, exported as `runConversion`). Picks a scrape file from
-   `output/raw_data`, calls the public Steam store API (`/api/appdetails`) once per game with a
-   1200 ms delay to stay under rate limits, and writes `output/obsidian_library/<game>.md`.
+1. **Scrape** (`src/scrape/`): `scrapeLibrary` returns `GameData[]`, `scrape-files.ts` writes it to
+   `output/raw_data/SteamScrape_<id>_<timestamp>.json` and finds the newest file for an ID.
+2. **Notes** (`src/notes/`): `generateNotes` reads that array, looks each game up through
+   `store-api.ts`, renders the template and writes `output/obsidian_library/<name>.md`.
 
 Things that span files:
 
-- **Paths resolve from `__dirname`, not the working directory.** Settings and output live at the
-  repo root, two levels above `app/src`: `scraper-settings.json` and `output/`.
-- **`scraper-settings.json`** holds `steamAccountID` and an optional `markdownTemplate`. It is
-  created by `setup.bat`, or by `cli.ts` on first run (ID only).
-- **The Markdown template exists twice**: inside the `node -e` one-liner in `setup.bat` (written
-  into `scraper-settings.json`) and as `DEFAULT_TEMPLATE` in `json-to-md.ts` (fallback when the
-  settings file has no template). A template change has to be made in both, and the `setup.bat`
-  copy is escaped for batch, Node, and a JS template literal at once.
-- **Templates are executed, not just filled in.** `renderTemplate` evaluates every `${...}` with
-  `new Function`. The variables in scope are the `context` object built in `runConversion`
-  (`game`, `storeData`, `playtime`, `completionRate`, `releaseDateStr`, `isReleased`,
-  `steamFeatures`, `summary`, `formatDuration`, `toWikiLink`, `Math`, `Date`). The matching regex
-  stops at the first `}`, so an expression cannot contain a closing brace.
-- **`clean-reporter.ts`** replaces Playwright's reporter and forwards only the test's stdout, so
-  the end user sees just the script's own `console.log` lines. The side effect is that assertion
-  failures and stack traces are hidden; use `--reporter=list` to see them.
+- **`GameData` is a published format.** The JSON files are the tool's product and the README
+  documents their fields, including `false` for a game that was never played. Treat a change to
+  `src/types.ts` as a breaking change.
+- **All locations come from `src/paths.ts`**, resolved from the source file, never the working
+  directory. Everything the user owns lives in the repo root, outside `app/`, and is git-ignored:
+  `scraper-settings.json`, `note-template.md`, `run_scraper.bat`, `output/`.
+- **Templates are code.** `notes/template.ts` evaluates every `${...}` as JavaScript with
+  `new Function`. The variables a template can use are the keys returned by `buildNoteContext` in
+  `notes/note-context.ts`; they are documented in the README, so renaming one breaks users'
+  templates. `app/templates/default-note.md` is the only copy of the default template.
+- **Regenerating merges, it does not overwrite.** `notes/merge-note.ts` keeps frontmatter keys
+  that the template does not compute, keys the user added, and everything below the line
+  containing `KEEP_MARKER`. A change to how notes are written has to keep `mergeNote` idempotent,
+  or every run rewrites every note.
+- **Store lookups are throttled and cached.** Steam allows about 200 store requests per 5 minutes.
+  `store-api.ts` spaces requests 1.5 s apart, backs off on HTTP 429, and caches answers under
+  `app/.cache/steam-store/`. An existing note is never rewritten from a failed lookup.
+- **Errors meant for the user are `UserFacingError`** (`src/types.ts`). `main.ts` prints their
+  message alone and prints a stack trace for anything else.
 
-Scraper assumptions that break silently when Steam changes its page:
+## setup.bat
 
-- The profile URL is built as `steamcommunity.com/id/<id>`, so the ID must be a custom URL ID, not
-  a numeric SteamID64.
-- Login detection and field extraction match English UI text: `All Games`, `TOTAL PLAYED`,
-  `LAST PLAYED`, `ACHIEVEMENTS`.
-- Game rows are found as `div[role="button"]` containing an `img`.
-- Lazy-loaded rows are loaded by pressing `End` 8 times, 1 second apart. That count is fixed, not
-  based on library size.
-
-## Git hygiene
-
-- The root `.gitignore` covers what `setup.bat` and a run generate at the repo root:
-  `scraper-settings.json`, `run_scraper.bat`, and `output/`. They contain the user's Steam ID and
-  library data.
-- `app/.gitignore` ignores `*.json` apart from an allowlist, which also excludes
-  `package-lock.json`. Installs are therefore not reproducible from the repo.
+- It is stored with CRLF line endings and `.gitattributes` marks `*.bat` as `-text` so that
+  "Download ZIP" delivers them intact. Keep CRLF when editing it.
+- It uses `goto` labels instead of parenthesised blocks on purpose: inside a block, `%errorlevel%`
+  is expanded before the block runs.
 
 ## Licence
 
-GPLv3 (`LICENSE`, and the header comment in each source file). New source files carry the same
-header. The `"license": "ISC"` field in `app/package.json` contradicts this.
+GPLv3 (`LICENSE`). Each source file starts with the short header found in `src/types.ts`.
