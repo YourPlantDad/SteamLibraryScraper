@@ -11,7 +11,9 @@
   "scripts": {
     "start": "node src/main.ts",
     "scrape": "node src/main.ts scrape",
-    "convert": "node src/main.ts notes",
+    "export:csv": "node src/main.ts csv",
+    "export:markdown": "node src/main.ts markdown",
+    "export:notes": "node src/main.ts notes",
     "test": "node --test \"test/unit/**/*.test.ts\"",
     "test:browser": "node --test \"test/browser/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"

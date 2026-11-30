@@ -11,12 +11,19 @@ import { UserFacingError } from './types.ts';
 import { paths } from './paths.ts';
 import { loadSettings, migrateLegacyTemplate, parseSteamId, saveSettings } from './settings.ts';
 import { scrapeLibrary } from './scrape/scrape-library.ts';
-import { findLatestScrape, readScrape, writeRawScrape, writeScrape } from './scrape/scrape-files.ts';
-import { createStoreClient } from './store-api.ts';
+import {
+    findLatestScrape,
+    readScrape,
+    scrapeTimestamp,
+    writeRawScrape,
+    writeScrape,
+} from './scrape/scrape-files.ts';
+import { createStoreClient, describeLookupCost } from './store-api.ts';
 import { generateNotes } from './notes/generate-notes.ts';
-
-const ACTIONS = ['scrape', 'notes', 'all'] as const;
-type Action = (typeof ACTIONS)[number];
+import { exportLibrary } from './table/export-library.ts';
+import type { LibraryFormat } from './table/export-library.ts';
+import { parseArgs, USAGE } from './cli-args.ts';
+import type { Action } from './cli-args.ts';
 
 let rl: readline.Interface | undefined;
 let lines: AsyncIterator<string> | undefined;
@@ -68,13 +75,71 @@ async function scrapeAction(id: SteamId): Promise<void> {
     console.log(`Saved to: ${file}`);
 }
 
-async function notesAction(id: SteamId): Promise<void> {
+function newestScrape(id: SteamId): string {
     const scrapeFile = findLatestScrape(paths.scrapes, id.value);
     if (scrapeFile === null) {
         throw new UserFacingError(
             `No scrape was found for Steam ID "${id.value}" in ${paths.scrapes}. Scrape your library first (menu option 1).`,
         );
     }
+    return scrapeFile;
+}
+
+function newStoreClient() {
+    return createStoreClient({
+        cacheDir: paths.storeCache,
+        onWait: (seconds, reason) =>
+            console.log(`The Steam store is not answering (${reason}). Waiting ${seconds} seconds before trying again...`),
+    });
+}
+
+/** "YYYY-MM-DD HH:MM" in local time. */
+function describeScrapeTime(file: string): string {
+    const time = scrapeTimestamp(file);
+    if (time === null) return 'an unknown date';
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${time.getFullYear()}-${p(time.getMonth() + 1)}-${p(time.getDate())} ${p(time.getHours())}:${p(time.getMinutes())}`;
+}
+
+async function askYesNo(prompt: string): Promise<boolean> {
+    for (;;) {
+        const answer = (await ask(prompt)).trim().toLowerCase();
+        if (answer === 'y' || answer === 'yes') return true;
+        if (answer === 'n' || answer === 'no') return false;
+        console.log('Please answer y or n.');
+    }
+}
+
+/** `details` null means ask the user (menu); a boolean comes from the command line. */
+async function exportAction(id: SteamId, format: LibraryFormat, details: boolean | null): Promise<void> {
+    const scrapeFile = newestScrape(id);
+    console.log(`\nUsing scrape: ${scrapeFile}`);
+    const games = readScrape(scrapeFile);
+
+    const store = newStoreClient();
+    let withDetails = details;
+    if (withDetails === null) {
+        const cost = describeLookupCost(games, store);
+        if (cost !== null) console.log(`\n${cost}`);
+        withDetails = await askYesNo('Add details from the Steam store (release date, genres, developers)? (y/n): ');
+    }
+
+    const result = await exportLibrary({
+        games,
+        format,
+        steamId: id.value,
+        scrapedAt: scrapeTimestamp(scrapeFile) ?? fs.statSync(scrapeFile).mtime,
+        outputDir: paths.library,
+        ...(withDetails ? { store } : {}),
+        log: console.log,
+    });
+
+    console.log(`\nDone! Exported ${result.games} games to: ${result.file}`);
+    if (withDetails) console.log(`${result.withoutStoreData} of them have no store data.`);
+}
+
+async function notesAction(id: SteamId): Promise<void> {
+    const scrapeFile = newestScrape(id);
     console.log(`\nUsing scrape: ${scrapeFile}`);
     const games = readScrape(scrapeFile);
 
@@ -82,16 +147,11 @@ async function notesAction(id: SteamId): Promise<void> {
     const templateFile = useUserTemplate ? paths.userTemplate : paths.defaultTemplate;
     console.log(`Using ${useUserTemplate ? 'your own' : 'the default'} note template: ${templateFile}`);
 
-    const store = createStoreClient({
-        cacheDir: paths.storeCache,
-        onWait: (seconds, reason) =>
-            console.log(`The Steam store is not answering (${reason}). Waiting ${seconds} seconds before trying again...`),
-    });
     const result = await generateNotes({
         games,
         templateSource: fs.readFileSync(templateFile, 'utf-8'),
         outputDir: paths.notes,
-        store,
+        store: newStoreClient(),
         log: console.log,
     });
 
@@ -103,10 +163,31 @@ async function notesAction(id: SteamId): Promise<void> {
     console.log(`Notes are in: ${paths.notes}`);
 }
 
-async function runAction(action: Action, id: SteamId): Promise<void> {
-    if (action === 'scrape' || action === 'all') await scrapeAction(id);
-    // A failed scrape throws above, so notes are never generated from an older file by mistake.
-    if (action === 'notes' || action === 'all') await notesAction(id);
+async function runAction(action: Action, id: SteamId, details: boolean): Promise<void> {
+    if (action === 'scrape') await scrapeAction(id);
+    else if (action === 'csv') await exportAction(id, 'csv', details);
+    else if (action === 'markdown') await exportAction(id, 'markdown', details);
+    else await notesAction(id);
+}
+
+/** Returns after one export (or Back), so the caller goes back to the main menu either way. */
+async function exportMenu(id: SteamId): Promise<void> {
+    const scrapeFile = newestScrape(id);
+    const count = readScrape(scrapeFile).length;
+    for (;;) {
+        console.log(`\nExporting the scrape of ${describeScrapeTime(scrapeFile)} (${count} games) as:`);
+        console.log('1. One CSV file (opens in a spreadsheet)');
+        console.log('2. One Markdown file (a table of all games)');
+        console.log('3. One Markdown note per game (for Obsidian)');
+        console.log('4. Back');
+        console.log('');
+        const choice = (await ask('Enter choice (1-4): ')).trim();
+        if (choice === '1') return exportAction(id, 'csv', null);
+        if (choice === '2') return exportAction(id, 'markdown', null);
+        if (choice === '3') return notesAction(id);
+        if (choice === '4') return;
+        console.log('Invalid choice.');
+    }
 }
 
 function explainSteamId(): void {
@@ -140,8 +221,8 @@ async function runMenu(initial: SteamId | null): Promise<void> {
     for (;;) {
         console.log('\nWhat would you like to do?');
         console.log('1. Scrape my Steam library');
-        console.log('2. Generate Markdown files from previous scrape');
-        console.log('3. Scrape and create Markdown files');
+        console.log('2. Export my library (CSV, Markdown or notes)');
+        console.log('3. Scrape, then export');
         console.log('4. Change Steam ID');
         console.log('5. Exit');
 
@@ -149,11 +230,13 @@ async function runMenu(initial: SteamId | null): Promise<void> {
         const choice = (await ask('Enter choice (1-5): ')).trim();
         try {
             if (choice === '1') {
-                await runAction('scrape', id);
+                await scrapeAction(id);
             } else if (choice === '2') {
-                await runAction('notes', id);
+                await exportMenu(id);
             } else if (choice === '3') {
-                await runAction('all', id);
+                // A failed scrape throws, so nothing is exported from an older file by mistake.
+                await scrapeAction(id);
+                await exportMenu(id);
             } else if (choice === '4') {
                 const changed = await askSteamId(true);
                 if (changed) {
@@ -176,10 +259,10 @@ async function runMenu(initial: SteamId | null): Promise<void> {
 }
 
 async function main(argv: string[]): Promise<number> {
-    const [arg, ...extra] = argv;
-    if (arg !== undefined && (extra.length > 0 || !ACTIONS.includes(arg as Action))) {
-        console.error(`Unknown argument: ${argv.join(' ')}`);
-        console.error(`Valid arguments are: ${ACTIONS.join(', ')}. Without an argument the menu opens.`);
+    const args = parseArgs(argv);
+    if (args.kind === 'invalid') {
+        console.error(args.message);
+        console.error(USAGE);
         return 1;
     }
 
@@ -196,14 +279,15 @@ async function main(argv: string[]): Promise<number> {
         }
         const saved = typeof settings.steamAccountID === 'string' ? parseSteamId(settings.steamAccountID) : null;
 
-        if (arg === undefined) {
+        if (args.kind === 'menu') {
             await runMenu(saved);
             return 0;
         }
         if (!saved) {
             throw new UserFacingError('No valid Steam ID is saved yet. Run the menu once (npm start) and enter it there.');
         }
-        await runAction(arg as Action, saved);
+        // A failing action throws, which stops the sequence.
+        for (const action of args.actions) await runAction(action, saved, args.details);
         return 0;
     } catch (error) {
         report(error);
