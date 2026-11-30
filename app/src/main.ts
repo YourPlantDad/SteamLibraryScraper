@@ -11,7 +11,7 @@ import { UserFacingError } from './types.ts';
 import { paths } from './paths.ts';
 import { loadSettings, migrateLegacyTemplate, parseSteamId, saveSettings } from './settings.ts';
 import { scrapeLibrary } from './scrape/scrape-library.ts';
-import { findLatestScrape, readScrape, writeScrape } from './scrape/scrape-files.ts';
+import { findLatestScrape, readScrape, writeRawScrape, writeScrape } from './scrape/scrape-files.ts';
 import { createStoreClient } from './notes/store-api.ts';
 import { generateNotes } from './notes/generate-notes.ts';
 
@@ -50,7 +50,18 @@ function report(error: unknown): void {
 async function scrapeAction(id: SteamId): Promise<void> {
     console.log('\nLaunching scraper...');
     const now = new Date();
-    const games = await scrapeLibrary(id, { log: console.log, now });
+    const games = await scrapeLibrary(id, {
+        log: console.log,
+        now,
+        onRaw: (raw) => {
+            // A diagnostic aid only: failing to write it must not fail the scrape.
+            try {
+                writeRawScrape(paths.lastRawScrape, raw, now);
+            } catch {
+                /* ignored on purpose */
+            }
+        },
+    });
     const file = writeScrape(paths.scrapes, id.value, games, now);
     console.log('\nDone!');
     console.log(`Scraped ${games.length} games.`);

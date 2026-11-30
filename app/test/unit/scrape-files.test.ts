@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { findLatestScrape, readScrape, scrapeFileName, writeScrape } from '../../src/scrape/scrape-files.ts';
+import { findLatestScrape, readScrape, scrapeFileName, writeRawScrape, writeScrape } from '../../src/scrape/scrape-files.ts';
 import type { GameData } from '../../src/types.ts';
 import { UserFacingError } from '../../src/types.ts';
 
@@ -103,6 +103,23 @@ describe('scrape files', () => {
                 },
             );
         }
+    });
+
+    it('writeRawScrape creates the folder, writes the strings and overwrites the previous file', () => {
+        const file = path.join(dir, 'debug', 'raw.json');
+        const row = { name: 'A', appHref: '/app/1', played: '1.003,9 hours', lastPlayed: null, achievements: null };
+        writeRawScrape(file, { listedCountText: 'All Games (1)', rows: [row] }, new Date(Date.UTC(2025, 5, 20, 12)));
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf-8')), {
+            scrapedAt: '2025-06-20T12:00:00.000Z',
+            listedCountText: 'All Games (1)',
+            rows: [row],
+        });
+        writeRawScrape(file, { listedCountText: null, rows: [] }, new Date(Date.UTC(2025, 5, 21)));
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf-8')), {
+            scrapedAt: '2025-06-21T00:00:00.000Z',
+            listedCountText: null,
+            rows: [],
+        });
     });
 
     it('readScrape rejects a missing file with a UserFacingError', () => {

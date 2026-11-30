@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { GameData } from '../types.ts';
 import { UserFacingError } from '../types.ts';
+import type { RawScrape } from './parse-row.ts';
 
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{4}$/;
 
@@ -20,6 +21,13 @@ export function scrapeFileName(steamId: string, now: Date): string {
     const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const time = `${pad(now.getHours())}${pad(now.getMinutes())}`;
     return `SteamScrape_${steamId}_${date} ${time}.json`;
+}
+
+/** The strings as read from the page, for diagnosing parsing problems. Overwrites the previous one. */
+export function writeRawScrape(file: string, raw: RawScrape, now: Date): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const content = { scrapedAt: now.toISOString(), listedCountText: raw.listedCountText, rows: raw.rows };
+    fs.writeFileSync(file, JSON.stringify(content, null, 2), 'utf-8');
 }
 
 export function writeScrape(dir: string, steamId: string, games: GameData[], now: Date): string {

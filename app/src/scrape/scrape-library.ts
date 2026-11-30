@@ -10,13 +10,15 @@ import type { GameData, SteamId } from '../types.ts';
 import { UserFacingError } from '../types.ts';
 import { profileGamesUrl } from '../settings.ts';
 import { parseListedCount, parseRows } from './parse-row.ts';
-import type { RawRow } from './parse-row.ts';
+import type { RawRow, RawScrape } from './parse-row.ts';
 
 export interface ScrapeOptions {
     log: (line: string) => void;
     /** How long to wait for the user to log in. Default 5 minutes. */
     loginTimeoutMs?: number;
     now?: Date;
+    /** Called once with the raw strings read from the page, before the result is judged. */
+    onRaw?: (raw: RawScrape) => void;
 }
 
 export interface ExtractOptions {
@@ -66,8 +68,11 @@ export async function scrapeLibrary(id: SteamId, options: ScrapeOptions): Promis
         }
         log('Login detected. Reading your games list...');
 
-        const listedCount = await readListedCount(allGamesTab);
-        const games = await extractGames(page, { log, now });
+        const listedCountText = await readListedText(allGamesTab);
+        const listedCount = parseListedCount(listedCountText);
+        const { games, rows } = await extractGames(page, { log, now });
+        // Before the zero-games check: the raw strings matter most when the result is suspicious.
+        options.onRaw?.({ listedCountText, rows });
         if (games.length === 0) {
             throw new UserFacingError(
                 'No games were found. The usual causes are a private profile that you are not logged in to as its owner, or a wrong Steam ID.',
@@ -87,9 +92,9 @@ export async function scrapeLibrary(id: SteamId, options: ScrapeOptions): Promis
 }
 
 /** Best effort: the tab reads like "All Games (152)". A failure here must never affect the scrape. */
-async function readListedCount(tab: Locator): Promise<number | null> {
+async function readListedText(tab: Locator): Promise<string | null> {
     try {
-        return parseListedCount(await tab.textContent({ timeout: 5000 }));
+        return await tab.textContent({ timeout: 5000 });
     } catch {
         return null;
     }
@@ -108,7 +113,10 @@ function translateError(error: unknown): unknown {
     return error;
 }
 
-export async function extractGames(page: Page, options: ExtractOptions): Promise<GameData[]> {
+export async function extractGames(
+    page: Page,
+    options: ExtractOptions,
+): Promise<{ games: GameData[]; rows: RawRow[] }> {
     const { log } = options;
     const now = options.now ?? new Date();
     const pauseMs = options.scrollPauseMs ?? 1000;
@@ -136,7 +144,7 @@ export async function extractGames(page: Page, options: ExtractOptions): Promise
     const raw = await rows.evaluateAll(collectRows);
     const games = parseRows(raw, now);
     log(`Found ${games.length} games.`);
-    return games;
+    return { games, rows: raw };
 }
 
 /**

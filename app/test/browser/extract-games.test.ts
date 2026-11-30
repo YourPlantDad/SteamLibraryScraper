@@ -35,7 +35,15 @@ describe('extractGames', () => {
         const page = await browser.newPage();
         try {
             await page.setContent(fixture);
-            const games = await extractGames(page, { log: () => {}, now, scrollPauseMs: 10 });
+            const { games, rows } = await extractGames(page, { log: () => {}, now, scrollPauseMs: 10 });
+            assert.equal(rows.length, 6);
+            assert.deepEqual(rows[0], {
+                name: 'Alpha Quest',
+                appHref: 'https://steamcommunity.com/app/100/',
+                played: '1,003.9 hours',
+                lastPlayed: '12 Jun, 2023',
+                achievements: '637/641',
+            });
             const expected: GameData[] = [
                 {
                     name: 'Alpha Quest',
