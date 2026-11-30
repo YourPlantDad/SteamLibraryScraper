@@ -21,15 +21,63 @@ export interface RawRow {
     achievements: string | null;
 }
 
-const PLAYTIME = /(\d[\d,]*(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i;
-const ACHIEVEMENTS = /(\d[\d,]*)\s*\/\s*(\d[\d,]*)/;
+/** Everything read from the page, kept so a surprise in the parsing can be diagnosed later. */
+export interface RawScrape {
+    /** The "All Games" tab's text as read, or null when it could not be read. */
+    listedCountText: string | null;
+    rows: RawRow[];
+}
+
+/** A number as Steam may write it: digits with `.`, `,`, spaces or `'` between them. */
+const NUMBER_TOKEN = "\\d(?:[\\d.,\\u00A0\\u202F' ]*\\d)?";
+const PLAYTIME = new RegExp(`(${NUMBER_TOKEN})\\s*(hours?|hrs?|minutes?|mins?)\\b`, 'i');
+const ACHIEVEMENTS = new RegExp(`(${NUMBER_TOKEN})\\s*/\\s*(${NUMBER_TOKEN})`);
+const LISTED_COUNT = new RegExp(`\\((${NUMBER_TOKEN})\\)`);
 const APP_ID = /\/app\/(\d+)/;
+
+/**
+ * Steam formats numbers by the account's region, not by the page language, so the decimal
+ * separator may be a point or a comma. A lone separator followed by exactly three digits is read
+ * as a thousands separator; that is safe because Steam shows at most one decimal for hours.
+ */
+export function parseLocalisedNumber(text: string): number | null {
+    const s = text.replace(/[ \u00A0\u202F']/g, '');
+    if (!/^[\d.,]+$/.test(s)) return null;
+    const count = (char: string) => s.split(char).length - 1;
+    const dots = count('.');
+    const commas = count(',');
+    let normalised: string;
+    if (dots > 0 && commas > 0) {
+        const decimal = s.lastIndexOf('.') > s.lastIndexOf(',') ? '.' : ',';
+        const group = decimal === '.' ? ',' : '.';
+        if (count(decimal) !== 1) return null;
+        normalised = s.split(group).join('').replace(decimal, '.');
+    } else if (dots + commas > 1) {
+        normalised = s.replace(/[.,]/g, '');
+    } else if (dots + commas === 1) {
+        const index = s.search(/[.,]/);
+        const before = s.slice(0, index);
+        const after = s.slice(index + 1);
+        const isGroup = /^\d{3}$/.test(after) && /^\d{1,3}$/.test(before) && !/^0+$/.test(before);
+        normalised = isGroup ? before + after : `${before}.${after}`;
+    } else {
+        normalised = s;
+    }
+    const value = Number(normalised);
+    return Number.isFinite(value) ? value : null;
+}
+
+/** For counts, where every separator is a thousands separator. */
+function parseWholeNumber(text: string | undefined): number {
+    return Number((text ?? '').replace(/[.,\u00A0\u202F' ]/g, ''));
+}
 
 export function parsePlaytime(text: string | null): number | false {
     if (text === null) return false;
     const match = PLAYTIME.exec(text);
     if (!match) return false;
-    const amount = Number(match[1]?.replace(/,/g, ''));
+    const amount = parseLocalisedNumber(match[1] ?? '');
+    if (amount === null) return false;
     const unit = (match[2] ?? '').toLowerCase();
     const hours = unit.startsWith('m') ? amount / 60 : amount;
     const rounded = Math.round(hours * 100) / 100;
@@ -48,15 +96,15 @@ export function parseAchievements(text: string | null): { unlocked: number; tota
     const match = text === null ? null : ACHIEVEMENTS.exec(text);
     if (!match) return { unlocked: 0, total: 0 };
     return {
-        unlocked: Number(match[1]?.replace(/,/g, '')),
-        total: Number(match[2]?.replace(/,/g, '')),
+        unlocked: parseWholeNumber(match[1]),
+        total: parseWholeNumber(match[2]),
     };
 }
 
 /** Steam's tab reads like "All Games (152)". Null when there is no parenthesised number. */
 export function parseListedCount(text: string | null): number | null {
-    const match = text === null ? null : /\((\d[\d,]*)\)/.exec(text);
-    return match?.[1] ? Number(match[1].replace(/,/g, '')) : null;
+    const match = text === null ? null : LISTED_COUNT.exec(text);
+    return match?.[1] ? parseWholeNumber(match[1]) : null;
 }
 
 export function parseAppId(href: string | null): number {

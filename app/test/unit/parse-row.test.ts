@@ -11,6 +11,7 @@ import {
     parseAppId,
     parseLastPlayed,
     parseListedCount,
+    parseLocalisedNumber,
     parsePlaytime,
     parseRows,
 } from '../../src/scrape/parse-row.ts';
@@ -19,7 +20,60 @@ import type { RawRow } from '../../src/scrape/parse-row.ts';
 const now = new Date(2025, 5, 20, 15, 30);
 const localMidnight = (y: number, m: number, d: number) => new Date(y, m, d).getTime() / 1000;
 
+describe('parseLocalisedNumber', () => {
+    const cases: [string, number | null][] = [
+        ['1,003.9', 1003.9],
+        ['1.003,9', 1003.9],
+        ['1 003,9', 1003.9],
+        ['1 003,9', 1003.9],
+        ['1 003.9', 1003.9],
+        ["1'003.9", 1003.9],
+        ['393,2', 393.2],
+        ['393.2', 393.2],
+        ['1,003', 1003],
+        ['1.003', 1003],
+        ['12.345', 12345],
+        ['12,345.6', 12345.6],
+        ['12.345,6', 12345.6],
+        ['2,6', 2.6],
+        ['0,5', 0.5],
+        ['0.500', 0.5],
+        ['1.5', 1.5],
+        ['12,25', 12.25],
+        ['1,234,567', 1234567],
+        ['1.234.567', 1234567],
+        ['12', 12],
+        ['1.2,3.4', null],
+        ['', null],
+        ['abc', null],
+    ];
+    for (const [input, expected] of cases) {
+        it(`reads ${JSON.stringify(input)} as ${expected}`, () => {
+            assert.equal(parseLocalisedNumber(input), expected);
+        });
+    }
+});
+
 describe('parsePlaytime', () => {
+    it('reads either decimal convention', () => {
+        assert.equal(parsePlaytime('1.003,9 hours'), 1003.9);
+        assert.equal(parsePlaytime('1 003,9 hours'), 1003.9);
+        assert.equal(parsePlaytime('1 003,9 hours'), 1003.9);
+        assert.equal(parsePlaytime('393,2 hours'), 393.2);
+        assert.equal(parsePlaytime('393.2 hours'), 393.2);
+        assert.equal(parsePlaytime('1,003 hours'), 1003);
+        assert.equal(parsePlaytime('1.003 hours'), 1003);
+        assert.equal(parsePlaytime('12,345.6 hours'), 12345.6);
+        assert.equal(parsePlaytime('12.345,6 hours'), 12345.6);
+        assert.equal(parsePlaytime('2,6 hours'), 2.6);
+        assert.equal(parsePlaytime('0,5 hours'), 0.5);
+        assert.equal(parsePlaytime('12 hours'), 12);
+        assert.equal(parsePlaytime('0 hours'), false);
+    });
+    it('tolerates a label before the number', () => {
+        assert.equal(parsePlaytime('TOTAL PLAYED\n1.003,9 hours'), 1003.9);
+        assert.equal(parsePlaytime('TOTAL PLAYED\n45 minutes'), 0.75);
+    });
     it('reads hours with thousands separators', () => {
         assert.equal(parsePlaytime('1,003.9 hours'), 1003.9);
         assert.equal(parsePlaytime('12 hrs'), 12);
@@ -34,7 +88,7 @@ describe('parsePlaytime', () => {
         assert.equal(parsePlaytime('Total 2.5 HOURS played'), 2.5);
     });
     it('rounds to two decimals', () => {
-        assert.equal(parsePlaytime('1.234 hours'), 1.23);
+        assert.equal(parsePlaytime('1.2345 hours'), 1.23);
     });
     it('is false for null, no match or zero', () => {
         assert.equal(parsePlaytime(null), false);
@@ -68,6 +122,12 @@ describe('parseAchievements', () => {
         assert.deepEqual(parseAchievements('12 / 50'), { unlocked: 12, total: 50 });
         assert.deepEqual(parseAchievements('1,234 / 1,500'), { unlocked: 1234, total: 1500 });
     });
+    it('strips group separators inside each number but not the spaces around the slash', () => {
+        assert.deepEqual(parseAchievements('1.234 / 5.000'), { unlocked: 1234, total: 5000 });
+        assert.deepEqual(parseAchievements('1 234 / 5 000'), { unlocked: 1234, total: 5000 });
+        assert.deepEqual(parseAchievements('1 234/5 000'), { unlocked: 1234, total: 5000 });
+        assert.deepEqual(parseAchievements('12 / 50'), { unlocked: 12, total: 50 });
+    });
     it('is zero otherwise', () => {
         assert.deepEqual(parseAchievements(null), { unlocked: 0, total: 0 });
         assert.deepEqual(parseAchievements('none'), { unlocked: 0, total: 0 });
@@ -78,6 +138,11 @@ describe('parseListedCount', () => {
     it('reads the first parenthesised integer', () => {
         assert.equal(parseListedCount('All Games (152)'), 152);
         assert.equal(parseListedCount('All Games (1,234) (5)'), 1234);
+    });
+    it('accepts regional group separators', () => {
+        assert.equal(parseListedCount('All Games (1.234)'), 1234);
+        assert.equal(parseListedCount('All Games (1 234)'), 1234);
+        assert.equal(parseListedCount('All Games (669)'), 669);
     });
     it('is null without one', () => {
         assert.equal(parseListedCount(null), null);
