@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import {
     createLookupProgress,
     createProgressDisplay,
-    detailsOfferLines,
+    detailsOffer,
     lookupIntroLine,
     lookupStatusLine,
     progressDetailLine,
@@ -188,8 +188,8 @@ describe('status wording', () => {
         );
     });
 
-    it('says the details are saved when no lookup is left', () => {
-        assert.equal(lookupStatusLine(0, 0), 'Steam store details are saved from an earlier export');
+    it('says the details are read from the cache when no lookup is left', () => {
+        assert.equal(lookupStatusLine(0, 0), 'No lookups left - reading cached Steam store details');
     });
 
     it('describes a wait', () => {
@@ -204,36 +204,52 @@ describe('status wording', () => {
     });
 });
 
-describe('detailsOfferLines', () => {
+describe('detailsOffer', () => {
     const intro = "The file can also list each game's release date, genres and developers, taken from the Steam store.";
 
-    it('explains the one-off lookup when nothing is remembered', () => {
-        assert.deepEqual(detailsOfferLines(669, { uncached: 669, duration: '16 minutes and 43 seconds' }), [
-            intro,
-            'Each game has to be looked up there once, which takes about 16 minutes and 43 seconds for your 669 games. ' +
-                'After that they are remembered for 30 days.',
-        ]);
+    it('explains the lookup cost when nothing is cached', () => {
+        assert.deepEqual(detailsOffer(669, { uncached: 669, duration: '16 minutes and 43 seconds' }), {
+            lines: [
+                intro,
+                'That takes one lookup per game: about 16 minutes and 43 seconds for your 669 games. The answers are cached for 30 days.',
+            ],
+            question: 'Add these details? (y/n): ',
+        });
     });
 
-    it('says how many are remembered when some are', () => {
-        assert.deepEqual(detailsOfferLines(669, { uncached: 57, duration: '1 minute and 26 seconds' }), [
-            intro,
-            '612 of your 669 games are remembered from an earlier export. The other 57 have to be looked up, which takes about 1 minute and 26 seconds.',
-        ]);
+    it('says how many are cached when some are', () => {
+        assert.deepEqual(detailsOffer(669, { uncached: 57, duration: '1 minute and 26 seconds' }), {
+            lines: [
+                intro,
+                '612 of your 669 games are already cached. The other 57 take about 1 minute and 26 seconds to look up.',
+            ],
+            question: 'Add remaining details? (y/n): ',
+        });
     });
 
     it('uses the singular for one game left', () => {
-        assert.equal(
-            detailsOfferLines(10, { uncached: 1, duration: '2 seconds' })[1],
-            '9 of your 10 games are remembered from an earlier export. The other one has to be looked up, which takes about 2 seconds.',
-        );
+        assert.deepEqual(detailsOffer(10, { uncached: 1, duration: '2 seconds' }), {
+            lines: [intro, '9 of your 10 games are already cached. The other one takes about 2 seconds to look up.'],
+            question: 'Add remaining details? (y/n): ',
+        });
     });
 
-    it('says it takes a moment when everything is remembered', () => {
-        assert.deepEqual(detailsOfferLines(669, null), [
-            intro,
-            'All 669 games are remembered from an earlier export, so this takes a moment.',
-        ]);
+    it('says it costs no extra time when everything is cached', () => {
+        assert.deepEqual(detailsOffer(669, null), {
+            lines: [intro, 'All 669 games are already cached, so this takes no extra time.'],
+            question: 'Add these details? (y/n): ',
+        });
+    });
+
+    it('reads naturally for a library of one game', () => {
+        assert.deepEqual(detailsOffer(1, { uncached: 1, duration: '2 seconds' }), {
+            lines: [intro, 'That takes one lookup, about 2 seconds. The answer is cached for 30 days.'],
+            question: 'Add these details? (y/n): ',
+        });
+        assert.deepEqual(detailsOffer(1, null), {
+            lines: [intro, 'Your game is already cached, so this takes no extra time.'],
+            question: 'Add these details? (y/n): ',
+        });
     });
 });
 

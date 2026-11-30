@@ -23,7 +23,7 @@ import {
     clearScreen,
     createLookupProgress,
     createProgressDisplay,
-    detailsOfferLines,
+    detailsOffer,
     isInteractive,
     lookupIntroLine,
 } from './screen.ts';
@@ -109,7 +109,7 @@ async function withLookupDisplay<T>(
     console.log('');
     // Without lookups the export is over in a moment and there is nothing to wait for.
     if (lookupsNeeded) {
-        console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far is kept.');
+        console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far stays cached.');
         console.log('');
     }
     const display = createProgressDisplay();
@@ -152,9 +152,10 @@ async function exportAction(id: SteamId, format: LibraryFormat, details: boolean
     let withDetails = details;
     if (withDetails === null) {
         console.log('');
-        for (const line of detailsOfferLines(games.length, lookupCost(games, store))) console.log(line);
+        const offer = detailsOffer(games.length, lookupCost(games, store));
+        for (const line of offer.lines) console.log(line);
         console.log('');
-        withDetails = await askYesNo('Add these details? (y/n): ');
+        withDetails = await askYesNo(offer.question);
     }
 
     const scrapedAt = scrapeTimestamp(scrapeFile) ?? fs.statSync(scrapeFile).mtime;

@@ -76,25 +76,35 @@ export function createProgressDisplay(stream: NodeJS.WriteStream = process.stdou
 
 /**
  * What is printed before the question whether to add store details: first what the details are,
- * then how much of the lookup is already remembered, so the question needs no prior knowledge.
- * `cost` is null when every game is remembered.
+ * then how much of the lookup is already cached, so the question needs no prior knowledge.
+ * `cost` is null when every game is cached.
  */
-export function detailsOfferLines(total: number, cost: { uncached: number; duration: string } | null): string[] {
+export function detailsOffer(
+    total: number,
+    cost: { uncached: number; duration: string } | null,
+): { lines: string[]; question: string } {
     const intro = "The file can also list each game's release date, genres and developers, taken from the Steam store.";
-    if (cost === null) return [intro, `All ${total} games are remembered from an earlier export, so this takes a moment.`];
-    if (cost.uncached === total) {
-        return [
-            intro,
-            `Each game has to be looked up there once, which takes about ${cost.duration} for your ${total} games. ` +
-                'After that they are remembered for 30 days.',
-        ];
+    const plain = 'Add these details? (y/n): ';
+    if (cost === null) {
+        const cached = total === 1 ? 'Your game is already cached' : `All ${total} games are already cached`;
+        return { lines: [intro, `${cached}, so this takes no extra time.`], question: plain };
     }
-    const other = cost.uncached === 1 ? 'The other one has' : `The other ${cost.uncached} have`;
-    return [
-        intro,
-        `${total - cost.uncached} of your ${total} games are remembered from an earlier export. ` +
-            `${other} to be looked up, which takes about ${cost.duration}.`,
-    ];
+    if (cost.uncached === total) {
+        const scope = total === 1 ? 'one lookup' : `one lookup per game: about ${cost.duration} for your ${total} games`;
+        const line =
+            total === 1
+                ? `That takes ${scope}, about ${cost.duration}. The answer is cached for 30 days.`
+                : `That takes ${scope}. The answers are cached for 30 days.`;
+        return { lines: [intro, line], question: plain };
+    }
+    const other = cost.uncached === 1 ? 'The other one takes' : `The other ${cost.uncached} take`;
+    return {
+        lines: [
+            intro,
+            `${total - cost.uncached} of your ${total} games are already cached. ${other} about ${cost.duration} to look up.`,
+        ],
+        question: 'Add remaining details? (y/n): ',
+    };
 }
 
 /** The line that says what a lookup run is making, shown under the header of its fresh screen. */
@@ -105,7 +115,7 @@ export function lookupIntroLine(kind: 'csv' | 'markdown' | 'notes', total: numbe
 
 /** The first of the two lines while lookups run. */
 export function lookupStatusLine(lookupsLeft: number, msLeft: number): string {
-    if (lookupsLeft === 0) return 'Steam store details are saved from an earlier export';
+    if (lookupsLeft === 0) return 'No lookups left - reading cached Steam store details';
     const left = msLeft < 60_000 ? 'less than a minute' : `about ${formatDuration(msLeft)}`;
     return `Steam store lookup in progress - ${left} remaining`;
 }

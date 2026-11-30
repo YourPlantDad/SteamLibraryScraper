@@ -13,7 +13,7 @@
 //
 // Takes about 7 seconds: 30 "uncached" games at 150 ms each, one 2-second wait, 10 cached games.
 // Watch for: two lines that update in place, the waiting status around game 12, one very long name
-// cut with an ellipsis (game 20), the status changing to "saved from an earlier export" at game 31,
+// cut with an ellipsis (game 20), the status changing to "No lookups left" at game 31,
 // and the result lines appearing where the block was.
 
 import fs from 'node:fs';
@@ -60,7 +60,7 @@ function fakeStore(onWait: (seconds: number, reason: string) => void): StoreClie
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'progress-demo-'));
 try {
-    console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far is kept.');
+    console.log('You can leave this window open and do something else. Ctrl+C stops it; what was looked up so far stays cached.');
     console.log('');
     const display = createProgressDisplay();
     const handlers = createLookupProgress(display);
